@@ -6,10 +6,10 @@
   "platformUrl": "https://duoplay.ee",
   "sourceUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/DuoplayConfig.json",
   "repositoryUrl": "https://duoplay.ee",
-  "version": 7,
+  "version": 8,
   "iconUrl": "https://duoplay.ee",
   "id": "2c8b9e1a-4f3d-4a2b-9c1e-8d7f6a5b4c3d",
-  "scriptSignature": "HI5882eE2uiR68K6oyd5jPM8JFNgdEU1KyAK0BAynb7aMM6s0ZjgeHf0boijqwz+mtJ+0i+KwEBmRyyjQXyIpXaan8t7e69SfOvHAg7gFvCoOGxzwkOlpv2euxjnw1UtGuwpI47TQPu4Wskd5jvUj+BW3bQRaUqK6CMjef74mlLc3RdskaZ3T8kb+7UN+0kJD4qf/GfSAlbOttD1HfhcVo6beQEy/E7iXRfFKI5yzppNUdxGRC8ltLtUM+ERfufGSqLKc8+uvUZIUUd+fVqqNLUuuwTBeyo1LSsVRX66X8CE0gDCaWXMREpoLsPBEI4l5oH+BputrqckxqQKahK3bw==",
+  "scriptSignature": "LQiW1/vmfkU0457TC00JbJbyxdjJhxziKlyeEv5apLveJe5qqL0b6Y3BzZCAcccbbf57nc98bnKZ4mXnGh9vwpkpCu2crdQNNaU9Xsk63t2hDh4aCUo5yLgSrTMZseIQk9Pt/cmmihB0P9JIlF3EDh0PNOtw6XizDezkxgXlGH6QkgfR7I9irPXRQ3gImtLTP6tJYzH+VnNOPZ89Q97w/L3N1Ongv+hE4ezkl82OmlkiseO2CZEuGt1taO1OCJnTxqqnptBoA+U64w6qAZ0AenKoclyyItnHDhqGRJQPF0t66OD2pgCAUrlrzXcsWfHpuUobFM0XNj5KD+wVe3G8oQ==",
   "scriptPublicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo2LKVJv9iLb1lU1x4QA3jPVLRkZDeJN7RrIXmqPWv905GUpChbRLRBl7hzc2Fcx0CW0Q4GBNNuxMEQVmN6nD6VVx2npY7YLiIqkxakrZuL7NZTLX2Fn8C29Zdt1cSRiOk43V/qQzvZPQeoGEEGg8wP/KK6qAXI22V7qsSd4egKV8Z+mJaAH9eBjJrIATM35xqLcWibxeIuPxZnhcvdIBMq3EWf5q/BUSffGftMwM2jz9B8vTx35I1QAEpqcW8i9jog2wgNRFbUreeD4qsl1sjGU0xXmqbKHZdWZP1WgtjeOFqvxdjWkRdXC7L7Uemn9qthX//88leq/Qe+hqhhOQcQIDAQAB",
   "packages": [
     "Http",
