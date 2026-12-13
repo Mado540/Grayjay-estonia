@@ -22,11 +22,27 @@ function loadSubSource(code) {
   })({});
 }
 
+// Drooniserveri aadress: tunneli taaskäivituse automaatika mad-serveris
+// uuendab iga kord GitHubi DroneScript.js-is olevat DRONE_SERVER_URL-i.
+// Loeme elava aadressi sealt ja asendame sellega DroneAdditions.js-i oma,
+// nii ei jää ühtse plugina drooniaadress pärast tunnelitaaskäivitust vanaks.
+var droneAdditionsCode = fetchCode("DroneAdditions.js");
+try {
+  var droneScriptText = fetchCode("DroneScript.js");
+  var liveUrlMatch = droneScriptText.match(/var DRONE_SERVER_URL = "([^"]+)"/);
+  if (liveUrlMatch && liveUrlMatch[1]) {
+    droneAdditionsCode = droneAdditionsCode.replace(
+      /var DRONE_SERVER_URL = ".*?";/,
+      'var DRONE_SERVER_URL = "' + liveUrlMatch[1] + '";'
+    );
+  }
+} catch (e) {}
+
 var jupiterDroneCode = [
   fetchCode("JupiterMain.js"),
   fetchCode("JupiterSearch.js"),
   fetchCode("JupiterVideo.js"),
-  fetchCode("DroneAdditions.js")
+  droneAdditionsCode
 ].join("\n");
 var duoplayCode = fetchCode("DuoplayScript.js");
 
