@@ -143,6 +143,49 @@ function buildApiEpisodeVideo(showId, showTitle, cleanShowUrl, ep, seasonNumber,
   });
 }
 
+// Määrab iga episoodi hooaja sildi. API annab mõne saate puhul päris
+// hooajanumbri (nt "5"), paljudel aga 0 ja kõik episoodid ühes plokis, kus
+// episode_nr hakkab uue hooaja alguses uuesti 1-st peale (nt Monk: kaks eri
+// "1. osa"). Sellisel juhul grupeerime episoodid osa-numbri lähtestamise
+// järgi ja nummerdame plokid järjest (1., 2., 3. ...).
+function seasonLabelsForEpisodes(seasonObj) {
+  var out = { labels: {}, count: 1 };
+  if (!seasonObj) return out;
+  var eps = seasonObj.episodes || [];
+  var apiNumber = parseInt(seasonObj.number, 10);
+  if (apiNumber > 0) {
+    for (var i = 0; i < eps.length; i++) {
+      if (eps[i] && eps[i].episode_id) out.labels[eps[i].episode_id] = apiNumber;
+    }
+    return out;
+  }
+  if (eps.length < 2) return out;
+
+  function assign(reverse) {
+    var labels = {};
+    var group = 1;
+    var prevNr = null;
+    var groups = 1;
+    for (var k = 0; k < eps.length; k++) {
+      var ep = eps[reverse ? eps.length - 1 - k : k];
+      var nr = ep && ep.episode_nr ? parseInt(ep.episode_nr, 10) : null;
+      if (nr !== null && nr > 0 && prevNr !== null && nr <= prevNr) {
+        group++;
+        groups = group;
+      }
+      if (nr !== null && nr > 0) prevNr = nr;
+      if (ep && ep.episode_id) labels[ep.episode_id] = group;
+    }
+    return { labels: labels, count: groups };
+  }
+
+  var rev = assign(true);
+  var fwd = assign(false);
+  var chosen = rev.count <= fwd.count ? rev : fwd;
+  if (chosen.count > 1) out = chosen;
+  return out;
+}
+
 function fetchCatchupEpisodeVideos(showId, showTitle, cleanShowUrl) {
   var videos = [];
   try {
@@ -154,11 +197,14 @@ function fetchCatchupEpisodeVideos(showId, showTitle, cleanShowUrl) {
     var seen = {};
     for (var si = 0; si < seasons.length; si++) {
       var eps = seasons[si].episodes || [];
+      var seasonInfo = seasonLabelsForEpisodes(seasons[si]);
       for (var ei = 0; ei < eps.length; ei++) {
         var ep = eps[ei];
         if (!ep || !ep.episode_id || seen[ep.episode_id]) continue;
         seen[ep.episode_id] = true;
-        videos.push(buildApiEpisodeVideo(showId, title, cleanShowUrl, ep, seasons[si].number, seasons.length));
+        var epSeasonNumber = seasonInfo.labels[ep.episode_id] || seasons[si].number;
+        var epSeasonCount = seasonInfo.count > 1 ? seasonInfo.count : seasons.length;
+        videos.push(buildApiEpisodeVideo(showId, title, cleanShowUrl, ep, epSeasonNumber, epSeasonCount));
       }
     }
   } catch (e) {}
