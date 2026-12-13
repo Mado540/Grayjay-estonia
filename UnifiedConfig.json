@@ -5,15 +5,26 @@
   "authorUrl": "https://jupiter.err.ee",
   "sourceUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedConfig.json",
   "repositoryUrl": "https://github.com/Mado540/Grayjay-estonia/",
-  "scriptUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedLoader.js",
-  "version": 4,
+  "scriptUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedScript.js",
+  "version": 5,
   "iconUrl": "https://err.ee",
   "id": "5e353067-61ea-4bc3-99a5-870cef799677",
-  "scriptSignature": "",
-  "scriptPublicKey": "",
-  "packages": ["Http", "DOMParser", "Utilities"],
-  "allowEval": true,
+  "scriptSignature": "QOmfoheqduV0uYgwRcEwQ9Bi/LR/rF3lWDmon9jZjPf8TJlA3297+b0p8zYOtqt20Q8w4PwhDA4dCgtMmsdGig4g5dRxhIsstI1bIwsYfZmqanOL36sqiSG3v4JbP92gIcq0Rl+OW2v7e9Q6UMg1aSiG5jNWWP+p2CQmyV/a9GJlgaPMdV7Gikw1uLUPbxcOFDOqZAObHsST15hiTU27kesENTNfc6L5gr+rJfQbIqfxP5oBZxBFW6RbzSa0qjaIX3hYtAMaUgurTvvXHzvnLbVWXQ58fGgPzz91hb0qfT54hhFqQf5Q6g3fbD28XzO3BbEDG1ABs+hUNV8rKGhQog==",
+  "scriptPublicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo2LKVJv9iLb1lU1x4QA3jPVLRkZDeJN7RrIXmqPWv905GUpChbRLRBl7hzc2Fcx0CW0Q4GBNNuxMEQVmN6nD6VVx2npY7YLiIqkxakrZuL7NZTLX2Fn8C29Zdt1cSRiOk43V/qQzvZPQeoGEEGg8wP/KK6qAXI22V7qsSd4egKV8Z+mJaAH9eBjJrIATM35xqLcWibxeIuPxZnhcvdIBMq3EWf5q/BUSffGftMwM2jz9B8vTx35I1QAEpqcW8i9jog2wgNRFbUreeD4qsl1sjGU0xXmqbKHZdWZP1WgtjeOFqvxdjWkRdXC7L7Uemn9qthX//88leq/Qe+hqhhOQcQIDAQAB",
+  "packages": [
+    "Http",
+    "DOMParser",
+    "Utilities"
+  ],
+  "allowEval": false,
   "allowUrls": [
-    "everywhere"
+    "err.ee",
+    ".err.ee",
+    "duoplay.ee",
+    "tigu.kanal2.ee",
+    "drm-widevine-licensing.axprod.net",
+    "raw.githubusercontent.com",
+    ".trycloudflare.com",
+    ".euddn.net"
   ]
 }
