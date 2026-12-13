@@ -87,6 +87,7 @@ source.getContentDetails = function (url) {
   var licenseUri = (media.licenseServerUrl && media.licenseServerUrl.widevine)
     ? media.licenseServerUrl.widevine
     : "https://drm-widevine-licensing.axprod.net/AcquireLicense";
+  var licenseJwt = media.jwt || "";
   var duration = (media.mediaInfo && media.mediaInfo.duration) ? parseInt(media.mediaInfo.duration, 10) : 0;
 
   var root = data.rootContent || main;
@@ -115,7 +116,30 @@ source.getContentDetails = function (url) {
         name: "DASH Widevine DRM test",
         url: dashUrl,
         duration: duration,
-        licenseUri: licenseUri
+        licenseUri: licenseUri,
+        // ERR-i veebipleier lisab litsentsipäringule päise X-AxDRM-Message
+        // koos media.jwt-ga (Axinom DRM). Ilma selleta litsentsiserver
+        // keeldub ja mängija jääb laadima.
+        getLicenseRequestExecutor: function () {
+          return {
+            executeRequest: function (licenseUrl, headers, method, licenseRequestData) {
+              var response = http.POST(
+                licenseUrl,
+                licenseRequestData,
+                {
+                  "X-AxDRM-Message": licenseJwt,
+                  "Content-Type": "application/octet-stream"
+                },
+                false,
+                true
+              );
+              if (!response || !response.body) {
+                throw new ScriptException("DRM litsents ebaõnnestus (HTTP " + (response ? response.code : "puudub") + ")");
+              }
+              return response.body;
+            }
+          };
+        }
       })
     ])
   });
