@@ -1,3 +1,48 @@
+function shiftVttTimestamps(text, deltaMs) {
+  function pad(n, l) { var x = String(n); while (x.length < l) x = "0" + x; return x; }
+  function fmt(t) {
+    t = Math.max(0, t);
+    var h = Math.floor(t / 3600000);
+    var mi = Math.floor((t % 3600000) / 60000);
+    var s = Math.floor((t % 60000) / 1000);
+    var ms = t % 1000;
+    return pad(h, 2) + ":" + pad(mi, 2) + ":" + pad(s, 2) + "." + pad(ms, 3);
+  }
+  return String(text).replace(/(\d\d):(\d\d):(\d\d)\.(\d{3}) --> (\d\d):(\d\d):(\d\d)\.(\d{3})/g, function (m2, h1, mi1, s1, ms1, h2, mi2, s2, ms2) {
+    var a = ((+h1) * 3600 + (+mi1) * 60 + (+s1)) * 1000 + (+ms1) + deltaMs;
+    var b = ((+h2) * 3600 + (+mi2) * 60 + (+s2)) * 1000 + (+ms2) + deltaMs;
+    return fmt(a) + " --> " + fmt(b);
+  });
+}
+source._errShiftVtt = shiftVttTimestamps;
+
+// DRM-manifesti tekstiraja subtiitrifail otse manifestist.
+// ERR-i välised subtiitrifailid (media.subtitles) on DRM-versiooni ("PGEST")
+// suhtes 8 sekundit ees — manifesti oma sub-fail on õiges ajas.
+function getManifestSubtitleSource(dashUrl) {
+  try {
+    var resp = http.GET(dashUrl, API_HEADERS, false);
+    if (!resp || !resp.isOk) return null;
+    var asMatch = String(resp.body).match(/<AdaptationSet[^>]*mimeType="text\/vtt"[^>]*>[\s\S]*?<\/AdaptationSet>/);
+    if (!asMatch) return null;
+    var asTag = asMatch[0].match(/<AdaptationSet[^>]*>/)[0];
+    var baseMatch = asMatch[0].match(/<BaseURL>([^<]+)<\/BaseURL>/);
+    if (!baseMatch) return null;
+    var langM = asTag.match(/\blang="([^"]+)"/);
+    var labelM = asTag.match(/\blabel="([^"]+)"/);
+    var u = baseMatch[1];
+    if (u.indexOf("//") === 0) u = "https:" + u;
+    return {
+      name: (labelM && labelM[1]) || (langM && langM[1]) || "eesti",
+      url: u,
+      format: "text/vtt",
+      language: (langM && langM[1]) ? String(langM[1]).toLowerCase() : "et"
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
 source.isChannelUrl = function (url) {
   return JUPITER_URL_REGEX.test(url);
 };
@@ -475,16 +520,30 @@ source.getContentDetails = function (url) {
   // subtiitri valikut details.subtitles järgi, manifesti oma tekstirada
   // DRM-voo pealt kasutajale nähtav ei pruugi olla.
   var subtitleSources = [];
-  if (useWidevineDash && media.subtitles) {
-    for (var si = 0; si < media.subtitles.length; si++) {
-      var sub = media.subtitles[si];
-      if (!sub || !sub.src || sub.exported === 0) continue;
-      subtitleSources.push({
-        name: sub.name || sub.srclang || "Subtiitrid",
-        url: sub.src,
-        format: "text/vtt",
-        language: sub.srclang ? String(sub.srclang).toLowerCase() : ""
-      });
+  if (useWidevineDash) {
+    var manifestSub = getManifestSubtitleSource(dashUrl);
+    if (manifestSub) {
+      subtitleSources = [manifestSub];
+    } else if (media.subtitles) {
+      // Varuvariant: ERR-i välised subtiitrid on DRM-versiooni suhtes
+      // 8 sekundit ees, nihutame ajastuse getSubtitles()-ega õigeks.
+      for (var si = 0; si < media.subtitles.length; si++) {
+        var sub = media.subtitles[si];
+        if (!sub || !sub.src || sub.exported === 0) continue;
+        (function (capturedSub) {
+          subtitleSources.push({
+            name: capturedSub.name || capturedSub.srclang || "Subtiitrid",
+            url: capturedSub.src,
+            format: "text/vtt",
+            language: capturedSub.srclang ? String(capturedSub.srclang).toLowerCase() : "",
+            getSubtitles: function () {
+              var r = http.GET(capturedSub.src, API_HEADERS, false);
+              if (!r || !r.isOk) return "";
+              return shiftVttTimestamps(r.body || "", 8000);
+            }
+          });
+        })(sub);
+      }
     }
   }
 
