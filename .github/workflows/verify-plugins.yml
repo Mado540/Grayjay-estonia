@@ -1,0 +1,31 @@
+name: verify-plugins
+
+on: [push, pull_request]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rebuild unified bundle and check it is up to date
+        run: |
+          python3 build-unified.py
+          git diff --exit-code UnifiedScript.js
+
+      - name: Verify plugin signatures (public key only, no secrets)
+        run: |
+          python3 sign-plugin.py --verify DuoplayScript.js DuoplayConfig.json
+          python3 sign-plugin.py --verify UnifiedScript.js UnifiedConfig.json
+
+      - name: Check unified plugin has no eval / unrestricted access
+        run: |
+          ! grep -q "eval(" UnifiedScript.js
+          python3 - <<'PY'
+          import json
+          cfg = json.load(open("UnifiedConfig.json", encoding="utf-8"))
+          assert cfg.get("allowEval") is False, "UnifiedConfig allowEval must be false"
+          assert "everywhere" not in cfg.get("allowUrls", []), "allowUrls must not contain everywhere"
+          assert cfg.get("scriptSignature") and cfg.get("scriptPublicKey"), "signature missing"
+          print("unified config checks PASS")
+          PY
