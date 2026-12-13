@@ -1,0 +1,19 @@
+{
+  "name": "ERR + Duoplay + Droon",
+  "description": "ERR Jupiter, Duoplay ja droonivideod ühes allikas",
+  "author": "Custom",
+  "authorUrl": "https://jupiter.err.ee",
+  "sourceUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedConfig.json",
+  "repositoryUrl": "https://github.com/Mado540/Grayjay-estonia/",
+  "scriptUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedLoader.js",
+  "version": 1,
+  "iconUrl": "https://err.ee",
+  "id": "5e353067-61ea-4bc3-99a5-870cef799677",
+  "scriptSignature": "",
+  "scriptPublicKey": "",
+  "packages": ["Http", "DOMParser", "Utilities"],
+  "allowEval": true,
+  "allowUrls": [
+    "everywhere"
+  ]
+}

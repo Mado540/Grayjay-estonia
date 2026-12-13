@@ -125,3 +125,6 @@ function createJupiterSearchPager(query, page) {
     }
   );
 }
+
+// Ühtse (ERR + Duoplay) allika liides: leheloendurite ühendamiseks
+source._jupCreateSearchPager = createJupiterSearchPager;
