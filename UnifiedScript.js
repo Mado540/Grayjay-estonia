@@ -1168,6 +1168,7 @@ source.getChannelContents = function (url, type, order, filters) {
       var apiVideos = [];
       var seenApiEps = {};
       var seasons = (cj && cj.seasons) || [];
+      var apiEntries = [];
       for (var si = 0; si < seasons.length; si++) {
         var eps = seasons[si].episodes || [];
         var seasonInfo = seasonLabelsForEpisodes(seasons[si]);
@@ -1175,10 +1176,17 @@ source.getChannelContents = function (url, type, order, filters) {
           var ep = eps[ei];
           if (!ep || !ep.episode_id || seenApiEps[ep.episode_id]) continue;
           seenApiEps[ep.episode_id] = true;
-          var epSeasonNumber = seasonInfo.labels[ep.episode_id] || seasons[si].number;
-          var epSeasonCount = seasonInfo.count > 1 ? seasonInfo.count : seasons.length;
-          apiVideos.push(buildApiEpisodeVideo(showId, apiTitle || "Duoplay saade", cleanUrl, ep, epSeasonNumber, epSeasonCount));
+          apiEntries.push({
+            ep: ep,
+            seasonNumber: parseInt(seasonInfo.labels[ep.episode_id] || seasons[si].number, 10) || 0,
+            seasonCount: seasonInfo.count > 1 ? seasonInfo.count : seasons.length,
+            epNr: parseInt(ep.episode_nr, 10) || 0
+          });
         }
+      }
+      var sortedApiEntries = sortDuoplayEpisodeEntries(apiEntries);
+      for (var k = 0; k < sortedApiEntries.length; k++) {
+        apiVideos.push(buildApiEpisodeVideo(showId, apiTitle || "Duoplay saade", cleanUrl, sortedApiEntries[k].ep, sortedApiEntries[k].seasonNumber, sortedApiEntries[k].seasonCount));
       }
       if (apiVideos.length > 0) {
         return new VideoPager(apiVideos, false, {}, function () { return new VideoPager([], false, {}); });
@@ -1346,6 +1354,16 @@ function seasonLabelsForEpisodes(seasonObj) {
   return out;
 }
 
+// Järjestus: uusim hooaeg kõige ees, iga hooaja sees osad kasvavalt (1..n).
+function sortDuoplayEpisodeEntries(entries) {
+  entries.sort(function (a, b) {
+    if (a.seasonNumber !== b.seasonNumber) return b.seasonNumber - a.seasonNumber;
+    if (a.epNr !== b.epNr) return a.epNr - b.epNr;
+    return (a.ep.episode_id || 0) - (b.ep.episode_id || 0);
+  });
+  return entries;
+}
+
 function fetchCatchupEpisodeVideos(showId, showTitle, cleanShowUrl) {
   var videos = [];
   try {
@@ -1355,6 +1373,7 @@ function fetchCatchupEpisodeVideos(showId, showTitle, cleanShowUrl) {
     var title = showTitle || (cj && cj.title ? String(cj.title).trim() : "Duoplay saade");
     var seasons = (cj && cj.seasons) || [];
     var seen = {};
+    var entries = [];
     for (var si = 0; si < seasons.length; si++) {
       var eps = seasons[si].episodes || [];
       var seasonInfo = seasonLabelsForEpisodes(seasons[si]);
@@ -1362,10 +1381,17 @@ function fetchCatchupEpisodeVideos(showId, showTitle, cleanShowUrl) {
         var ep = eps[ei];
         if (!ep || !ep.episode_id || seen[ep.episode_id]) continue;
         seen[ep.episode_id] = true;
-        var epSeasonNumber = seasonInfo.labels[ep.episode_id] || seasons[si].number;
-        var epSeasonCount = seasonInfo.count > 1 ? seasonInfo.count : seasons.length;
-        videos.push(buildApiEpisodeVideo(showId, title, cleanShowUrl, ep, epSeasonNumber, epSeasonCount));
+        entries.push({
+          ep: ep,
+          seasonNumber: parseInt(seasonInfo.labels[ep.episode_id] || seasons[si].number, 10) || 0,
+          seasonCount: seasonInfo.count > 1 ? seasonInfo.count : seasons.length,
+          epNr: parseInt(ep.episode_nr, 10) || 0
+        });
       }
+    }
+    var sorted = sortDuoplayEpisodeEntries(entries);
+    for (var k = 0; k < sorted.length; k++) {
+      videos.push(buildApiEpisodeVideo(showId, title, cleanShowUrl, sorted[k].ep, sorted[k].seasonNumber, sorted[k].seasonCount));
     }
   } catch (e) {}
   return videos;
