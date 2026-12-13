@@ -1,0 +1,1843 @@
+// ÜHTNE ALLIKAS (koostatud fail, genereeritud build-unified.py-ga):
+// ERR Jupiter + droonivideod ja Duoplay ühes Grayjay plugina skriptis.
+// Ära muuda seda faili käsitsi — muuda allikafaile ja käivita build-unified.py,
+// siis allkirjasta uuesti (sama võtmega mis Duoplay) ja tõsta UnifiedConfig versiooni.
+
+function createJupiterDroneSource(source) {
+var BASE_URL = "https://jupiter.err.ee";
+var SERVICES_URL = "https://services.err.ee";
+var PLUGIN_ID = "8f4e2a1b-9c3d-4e5f-a1b2-c3d4e5f6a7b8";
+
+var API_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+  "Referer": "https://jupiter.err.ee/",
+  "Origin": "https://jupiter.err.ee",
+  "Accept": "application/json, text/plain, */*"
+};
+
+var JUPITER_URL_REGEX = /^https?:\/\/([a-z0-9-]+\.)?err\.ee\/(\d+)(\/[^/?#]+)?/i;
+
+source.enable = function (conf, settings, savedState) {};
+
+source.searchSuggestions = function (query) {
+  return [];
+};
+
+source.getSearchCapabilities = function () {
+  return {
+    types: [Type.Feed.Mixed],
+    sorts: [Type.Order.Chronological],
+    filters: []
+  };
+};
+
+function extractErrPhoto(item) {
+  var url = "";
+  if (item.horizontalPhotos && item.horizontalPhotos.length > 0) {
+    var pt = item.horizontalPhotos[0].photoTypes;
+    if (pt) {
+      url = (pt["26"] && pt["26"].url) || (pt["17"] && pt["17"].url) || (pt["34"] && pt["34"].url) || "";
+    }
+    if (!url) url = item.horizontalPhotos[0].photoUrlBase || "";
+  }
+  if (!url && item.photos && item.photos.length > 0) {
+    url = item.photos[0].photoUrlBase || item.photos[0].photoUrlOriginal || "";
+  }
+  if (url.indexOf("//") === 0) url = "https:" + url;
+  return url;
+}
+
+function stripHtmlTags(str) {
+  if (!str) return "";
+  return str.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+
+var ERR_LIVE_CHANNELS = [
+  {
+    id: "etv",
+    name: "OTSE: ETV",
+    url: "https://jupiter.err.ee/live/etv",
+    streamUrl: "https://live.err.ee/live/etv.m3u8",
+    thumb: "https://jupiter.err.ee/assets/icons/etv.svg"
+  },
+  {
+    id: "etv2",
+    name: "OTSE: ETV2",
+    url: "https://jupiter.err.ee/live/etv2",
+    streamUrl: "https://live.err.ee/live/etv2.m3u8",
+    thumb: "https://jupiter.err.ee/assets/icons/etv2.svg"
+  },
+  {
+    id: "etvpluss",
+    name: "OTSE: ETV+",
+    url: "https://jupiter.err.ee/live/etvpluss",
+    streamUrl: "https://live.err.ee/live/etvpluss.m3u8",
+    thumb: "https://jupiter.err.ee/assets/icons/etvpluss.svg"
+  }
+];
+
+function getLiveChannelVideos() {
+  var list = [];
+  for (var i = 0; i < ERR_LIVE_CHANNELS.length; i++) {
+    var ch = ERR_LIVE_CHANNELS[i];
+    var sched = (typeof getLiveScheduleInfo === "function") ? getLiveScheduleInfo(ch.id) : null;
+    var displayTitle = (sched && sched.currentShow)
+      ? ch.name + " — " + sched.currentShow
+      : ch.name;
+    var thumbToUse = (sched && sched.currentThumb) ? sched.currentThumb : ch.thumb;
+
+    list.push(new PlatformVideo({
+      id: new PlatformID("Jupiter", "live_" + ch.id, PLUGIN_ID),
+      name: displayTitle,
+      thumbnails: new Thumbnails([new Thumbnail(thumbToUse, 720)]),
+      author: new PlatformAuthorLink(
+        new PlatformID("Jupiter", "err_live", PLUGIN_ID),
+        (sched && sched.currentShow) ? "Hetkel: " + sched.currentShow : "ERR Otse",
+        "https://err.ee",
+        "https://err.ee"
+      ),
+      uploadDate: Math.floor(Date.now() / 1000),
+      duration: 0,
+      viewCount: 0,
+      url: ch.url,
+      isLive: true
+    }));
+  }
+  return list;
+}
+
+source.getHome = function () {
+  return createJupiterSearchPager("", 1);
+};
+
+source.search = function (query, type, order, filters) {
+  return createJupiterSearchPager(query, 1);
+};
+
+function createJupiterSearchPager(query, page) {
+  var limit = 24;
+  var offset = (page - 1) * limit;
+  var hasQuery = query && query.trim().length > 0;
+  var opts = {
+    page: page,
+    limit: limit,
+    offset: offset,
+    category: 3905,
+    phrase: hasQuery ? query.trim() : "",
+    types: ["media"],
+    searchTypes: ["video"],
+    viewTypes: hasQuery ? ["series", "movie", "episode", "clip"] : ["series", "movie"],
+    now: 0
+  };
+
+  var url = SERVICES_URL + "/api/search/getVodContents2/?type=&options=" + encodeURIComponent(JSON.stringify(opts));
+  var resp = http.GET(url, API_HEADERS, false);
+  if (!resp.isOk) {
+    return new VideoPager((!hasQuery && page === 1) ? getLiveChannelVideos() : [], false, {});
+  }
+
+  var json = JSON.parse(resp.body);
+  var videoBlock = json.video || {};
+  var items = videoBlock.contents || [];
+  var totalFound = videoBlock.totalFound || 0;
+  var results = (!hasQuery && page === 1) ? getLiveChannelVideos() : [];
+
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i];
+    if (!item || !item.id || !item.heading) continue;
+
+    var itemUrl = item.url || (BASE_URL + "/" + item.id + "/" + (item.fancyUrl || "saade"));
+    var thumbUrl = extractErrPhoto(item);
+    var seriesId = String(item.rootContentId || item.id);
+    var seriesTitle = item.heading.split("|").shift().trim();
+
+    results.push(new PlatformVideo({
+      id: new PlatformID("Jupiter", String(item.id), PLUGIN_ID),
+      name: item.heading,
+      thumbnails: new Thumbnails(thumbUrl ? [new Thumbnail(thumbUrl, 225)] : []),
+      author: new PlatformAuthorLink(
+        new PlatformID("Jupiter", seriesId, PLUGIN_ID),
+        seriesTitle,
+        BASE_URL + "/" + seriesId + "/" + (item.fancyUrl || "saade"),
+        thumbUrl || "https://err.ee"
+      ),
+      uploadDate: item.publicStart || Math.floor(Date.now() / 1000),
+      duration: 0,
+      viewCount: 0,
+      url: itemUrl,
+      isLive: false
+    }));
+  }
+
+  var hasMore = (offset + items.length) < totalFound;
+  return new VideoPager(
+    results,
+    hasMore,
+    { query: query, page: page + 1 },
+    function (ctx) {
+      return createJupiterSearchPager(ctx.query, ctx.page);
+    }
+  );
+}
+
+// Ühtse (ERR + Duoplay) allika liides: leheloendurite ühendamiseks
+source._jupCreateSearchPager = createJupiterSearchPager;
+
+function shiftVttTimestamps(text, deltaMs) {
+  function pad(n, l) { var x = String(n); while (x.length < l) x = "0" + x; return x; }
+  function fmt(t) {
+    t = Math.max(0, t);
+    var h = Math.floor(t / 3600000);
+    var mi = Math.floor((t % 3600000) / 60000);
+    var s = Math.floor((t % 60000) / 1000);
+    var ms = t % 1000;
+    return pad(h, 2) + ":" + pad(mi, 2) + ":" + pad(s, 2) + "." + pad(ms, 3);
+  }
+  return String(text).replace(/(\d\d):(\d\d):(\d\d)\.(\d{3}) --> (\d\d):(\d\d):(\d\d)\.(\d{3})/g, function (m2, h1, mi1, s1, ms1, h2, mi2, s2, ms2) {
+    var a = ((+h1) * 3600 + (+mi1) * 60 + (+s1)) * 1000 + (+ms1) + deltaMs;
+    var b = ((+h2) * 3600 + (+mi2) * 60 + (+s2)) * 1000 + (+ms2) + deltaMs;
+    return fmt(a) + " --> " + fmt(b);
+  });
+}
+source._errShiftVtt = shiftVttTimestamps;
+
+// DRM-manifesti tekstiraja subtiitrifail otse manifestist.
+// ERR-i välised subtiitrifailid (media.subtitles) on DRM-versiooni ("PGEST")
+// suhtes 8 sekundit ees — manifesti oma sub-fail on õiges ajas.
+function getManifestSubtitleSource(dashUrl) {
+  try {
+    var resp = http.GET(dashUrl, API_HEADERS, false);
+    if (!resp || !resp.isOk) return null;
+    var asMatch = String(resp.body).match(/<AdaptationSet[^>]*mimeType="text\/vtt"[^>]*>[\s\S]*?<\/AdaptationSet>/);
+    if (!asMatch) return null;
+    var asTag = asMatch[0].match(/<AdaptationSet[^>]*>/)[0];
+    var baseMatch = asMatch[0].match(/<BaseURL>([^<]+)<\/BaseURL>/);
+    if (!baseMatch) return null;
+    var langM = asTag.match(/\blang="([^"]+)"/);
+    var labelM = asTag.match(/\blabel="([^"]+)"/);
+    var u = baseMatch[1];
+    if (u.indexOf("//") === 0) u = "https:" + u;
+    return {
+      name: (labelM && labelM[1]) || (langM && langM[1]) || "eesti",
+      url: u,
+      format: "text/vtt",
+      language: (langM && langM[1]) ? String(langM[1]).toLowerCase() : "et"
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+source.isChannelUrl = function (url) {
+  return JUPITER_URL_REGEX.test(url);
+};
+
+source.getChannel = function (url) {
+  var match = url.match(JUPITER_URL_REGEX);
+  if (!match) throw new ScriptException("Vigane Jupiteri URL");
+
+  var contentId = match[2];
+  var apiUrl = SERVICES_URL + "/api/v2/vodContent/getContentPageData?contentId=" + contentId + "&rootId=3905&page=web";
+  var resp = http.GET(apiUrl, API_HEADERS, false);
+  if (!resp.isOk) throw new ScriptException("Saate andmete laadimine ebaõnnestus");
+
+  var data = JSON.parse(resp.body).data || {};
+  var target = data.rootContent || data.mainContent || {};
+  var thumbUrl = extractErrPhoto(target);
+
+  return new PlatformChannel({
+    id: new PlatformID("Jupiter", String(target.id || contentId), PLUGIN_ID),
+    name: target.heading || "ERR Jupiter",
+    thumbnail: thumbUrl || "https://err.ee",
+    banner: thumbUrl || "https://err.ee",
+    subscribers: 0,
+    description: stripHtmlTags(target.lead || ""),
+    url: url,
+    links: {}
+  });
+};
+
+source.getChannelContents = function (url, type, order, filters) {
+  var match = url.match(JUPITER_URL_REGEX);
+  if (!match) throw new ScriptException("Vigane Jupiteri URL");
+
+  var contentId = match[2];
+  var apiUrl = SERVICES_URL + "/api/v2/vodContent/getContentPageData?contentId=" + contentId + "&rootId=3905&page=web";
+  var resp = http.GET(apiUrl, API_HEADERS, false);
+  if (!resp.isOk) return new VideoPager([], false, {});
+
+  var data = JSON.parse(resp.body).data || {};
+  var root = data.rootContent || data.mainContent || {};
+  var seriesId = String(root.id || contentId);
+  var seriesTitle = root.heading || "ERR Jupiter";
+  var defaultThumb = extractErrPhoto(root);
+  var fancySlug = root.url || "saade";
+
+  var seasons = (data.seasonList && data.seasonList.items) ? data.seasonList.items : [];
+  if (seasons.length === 0) {
+    return new VideoPager([], false, {});
+  }
+
+  // Alustame esimesest hooajast (indeks 0) ja liigume kerimisel vanemate hooaegadeni
+  return buildSeasonPager(seasons, 0, data, seriesId, seriesTitle, defaultThumb, fancySlug);
+};
+
+function buildSeasonPager(seasons, seasonIndex, preloadedData, seriesId, seriesTitle, defaultThumb, fancySlug) {
+  if (seasonIndex >= seasons.length) {
+    return new VideoPager([], false, {});
+  }
+
+  var seasonObj = seasons[seasonIndex];
+  var epList = [];
+
+  // Kui episoodid on juba olemas (nt 1. hooaeg esimesel päringul), kasuta neid kohe
+  if (seasonObj.contents && seasonObj.contents.length > 0) {
+    epList = seasonObj.contents;
+  } else if (seasonObj.firstContentId) {
+    // Muidu päri vanema hooaja andmed selle hooaja esimese episoodi ID järgi
+    var sUrl = SERVICES_URL + "/api/v2/vodContent/getContentPageData?contentId=" + seasonObj.firstContentId + "&rootId=3905&page=web";
+    var sResp = http.GET(sUrl, API_HEADERS, false);
+    if (sResp.isOk) {
+      var sData = JSON.parse(sResp.body).data || {};
+      var sItems = (sData.seasonList && sData.seasonList.items) ? sData.seasonList.items : [];
+      for (var k = 0; k < sItems.length; k++) {
+        if (sItems[k].id === seasonObj.id && sItems[k].contents) {
+          epList = sItems[k].contents;
+          break;
+        }
+      }
+    }
+  }
+
+  var videos = [];
+  for (var e = 0; e < epList.length; e++) {
+    var ep = epList[e];
+    var epThumb = extractErrPhoto(ep) || defaultThumb;
+    var epTitle = ep.heading || seriesTitle;
+    if (ep.season && ep.episode) {
+      epTitle += " | " + ep.season + ". hooaeg, " + ep.episode + ". osa";
+    } else if (seasonObj.name) {
+      epTitle += " | " + seasonObj.name + ". hooaeg";
+    }
+
+    videos.push(new PlatformVideo({
+      id: new PlatformID("Jupiter", String(ep.id), PLUGIN_ID),
+      name: epTitle,
+      thumbnails: new Thumbnails(epThumb ? [new Thumbnail(epThumb, 225)] : []),
+      author: new PlatformAuthorLink(
+        new PlatformID("Jupiter", seriesId, PLUGIN_ID),
+        seriesTitle,
+        BASE_URL + "/" + seriesId + "/" + fancySlug,
+        defaultThumb || "https://err.ee"
+      ),
+      uploadDate: ep.publicStart || Math.floor(Date.now() / 1000),
+      duration: 0,
+      viewCount: 0,
+      url: ep.url || (BASE_URL + "/" + ep.id + "/" + fancySlug),
+      isLive: false
+    }));
+  }
+
+  var nextIndex = seasonIndex + 1;
+  var hasMore = nextIndex < seasons.length;
+
+  return new VideoPager(
+    videos,
+    hasMore,
+    { nextIndex: nextIndex },
+    function (ctx) {
+      var idx = (ctx && ctx.nextIndex !== undefined) ? ctx.nextIndex : nextIndex;
+      return buildSeasonPager(seasons, idx, null, seriesId, seriesTitle, defaultThumb, fancySlug);
+    }
+  );
+}
+
+source.isChannelUrl = function (url) {
+  return JUPITER_URL_REGEX.test(url);
+};
+
+source.getChannel = function (url) {
+  if (!JUPITER_URL_REGEX.test(url)) throw new ScriptException("Vigane Jupiteri URL");
+
+  var contentId = url.replace(JUPITER_URL_REGEX, "$2").split("/").shift().split("?").shift();
+  var apiUrl = SERVICES_URL + "/api/v2/vodContent/getContentPageData?contentId=" + contentId + "&rootId=3905&page=web";
+  var resp = http.GET(apiUrl, API_HEADERS, false);
+  if (!resp.isOk) throw new ScriptException("Saate andmete laadimine ebaõnnestus");
+
+  var data = JSON.parse(resp.body).data || {};
+  var target = data.rootContent || data.mainContent || {};
+  var thumbUrl = extractErrPhoto(target);
+
+  return new PlatformChannel({
+    id: new PlatformID("Jupiter", String(target.id || contentId), PLUGIN_ID),
+    name: target.heading || "ERR Jupiter",
+    thumbnail: thumbUrl || "https://err.ee",
+    banner: thumbUrl || "https://err.ee",
+    subscribers: 0,
+    description: stripHtmlTags(target.lead || ""),
+    url: url,
+    links: {}
+  });
+};
+
+source.getChannelContents = function (url, type, order, filters) {
+  if (!JUPITER_URL_REGEX.test(url)) throw new ScriptException("Vigane Jupiteri URL");
+
+  var contentId = url.replace(JUPITER_URL_REGEX, "$2").split("/").shift().split("?").shift();
+  var apiUrl = SERVICES_URL + "/api/v2/vodContent/getContentPageData?contentId=" + contentId + "&rootId=3905&page=web";
+  var resp = http.GET(apiUrl, API_HEADERS, false);
+  if (!resp.isOk) return new VideoPager([], false, {});
+
+  var data = JSON.parse(resp.body).data || {};
+  var root = data.rootContent || data.mainContent || {};
+  var seriesId = String(root.id || contentId);
+  var seriesTitle = root.heading || "ERR Jupiter";
+  var defaultThumb = extractErrPhoto(root);
+  var fancySlug = root.url || "saade";
+
+  var seasons = (data.seasonList && data.seasonList.items) ? data.seasonList.items : [];
+  if (seasons.length === 0) {
+    return new VideoPager([], false, {});
+  }
+
+  return buildSeasonPager(seasons, 0, data, seriesId, seriesTitle, defaultThumb, fancySlug);
+};
+
+function buildSeasonPager(seasons, seasonIndex, preloadedData, seriesId, seriesTitle, defaultThumb, fancySlug) {
+  if (seasonIndex >= seasons.length) {
+    return new VideoPager([], false, {});
+  }
+
+  var seasonObj = seasons[seasonIndex];
+  var epList = [];
+
+  if (seasonObj.contents && seasonObj.contents.length > 0) {
+    epList = seasonObj.contents;
+  } else if (seasonObj.firstContentId) {
+    var sUrl = SERVICES_URL + "/api/v2/vodContent/getContentPageData?contentId=" + seasonObj.firstContentId + "&rootId=3905&page=web";
+    var sResp = http.GET(sUrl, API_HEADERS, false);
+    if (sResp.isOk) {
+      var sData = JSON.parse(sResp.body).data || {};
+      var sItems = (sData.seasonList && sData.seasonList.items) ? sData.seasonList.items : [];
+      for (var k = 0; k < sItems.length; k++) {
+        if (sItems[k].id === seasonObj.id && sItems[k].contents) {
+          epList = sItems[k].contents;
+          break;
+        }
+      }
+    }
+  }
+
+  var videos = [];
+  for (var e = 0; e < epList.length; e++) {
+    var ep = epList[e];
+    var epThumb = extractErrPhoto(ep) || defaultThumb;
+    var epTitle = ep.heading || seriesTitle;
+    if (ep.season && ep.episode) {
+      epTitle += " | " + ep.season + ". hooaeg, " + ep.episode + ". osa";
+    } else if (seasonObj.name) {
+      epTitle += " | " + seasonObj.name + ". hooaeg";
+    }
+
+    videos.push(new PlatformVideo({
+      id: new PlatformID("Jupiter", String(ep.id), PLUGIN_ID),
+      name: epTitle,
+      thumbnails: new Thumbnails(epThumb ? [new Thumbnail(epThumb, 225)] : []),
+      author: new PlatformAuthorLink(
+        new PlatformID("Jupiter", seriesId, PLUGIN_ID),
+        seriesTitle,
+        BASE_URL + "/" + seriesId + "/" + fancySlug,
+        defaultThumb || "https://err.ee"
+      ),
+      uploadDate: ep.publicStart || Math.floor(Date.now() / 1000),
+      duration: 0,
+      viewCount: 0,
+      url: ep.url || (BASE_URL + "/" + ep.id + "/" + fancySlug),
+      isLive: false
+    }));
+  }
+
+  var nextIndex = seasonIndex + 1;
+  var hasMore = nextIndex < seasons.length;
+
+  return new VideoPager(
+    videos,
+    hasMore,
+    { nextIndex: nextIndex },
+    function (ctx) {
+      var idx = (ctx && ctx.nextIndex !== undefined) ? ctx.nextIndex : nextIndex;
+      return buildSeasonPager(seasons, idx, null, seriesId, seriesTitle, defaultThumb, fancySlug);
+    }
+  );
+}
+
+function resolveErrLiveStreamUrl(liveId, fallbackUrl) {
+  try {
+    var otseBase = "https://otse.err.ee/k/";
+    var pageMap = {
+      "etv": otseBase + "etv",
+      "etv2": otseBase + "etv2",
+      "etvpluss": otseBase + "etvpluss"
+    };
+    var pageUrl = pageMap[String(liveId).toLowerCase()];
+    if (!pageUrl) return fallbackUrl;
+
+    var resp = http.GET(pageUrl, {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      "Referer": "https://jupiter." + "err.ee/"
+    }, false);
+
+    if (resp.isOk && resp.body) {
+      var match = resp.body.match(/https?:\/\/[^"'\s\\]+\.m3u8[^"'\s\\]*/i);
+      if (match && match[0]) {
+        return match[0].replace(/\\\//g, "/");
+      }
+    }
+  } catch (e) {}
+  return fallbackUrl;
+}
+
+var SCHEDULE_CACHE = { date: "", data: null };
+
+function getLiveScheduleInfo(liveId) {
+  var dNow = new Date();
+  var yyyy = dNow.getFullYear();
+  var mm = ("0" + (dNow.getMonth() + 1)).slice(-2);
+  var dd = ("0" + dNow.getDate()).slice(-2);
+  var todayStr = yyyy + "-" + mm + "-" + dd;
+
+  var slugMap = { "etv": "etv", "etv2": "etv2", "etvpluss": "etvplus" };
+  var slug = slugMap[String(liveId).toLowerCase()] || String(liveId).toLowerCase();
+
+  var candidates = [
+    SERVICES_URL + "/api/v2/schedule/getSchedule?date=" + todayStr,
+    SERVICES_URL + "/api/v2/schedule/getSchedule?channel=" + slug + "&date=" + todayStr,
+    SERVICES_URL + "/api/v2/schedule/getSchedule?channels=" + slug + "&date=" + todayStr
+  ];
+
+  var debugLog = [];
+
+  for (var c = 0; c < candidates.length; c++) {
+    try {
+      var json = null;
+      if (c === 0 && SCHEDULE_CACHE.date === todayStr && SCHEDULE_CACHE.data) {
+        json = SCHEDULE_CACHE.data;
+      } else {
+        var resp = http.GET(candidates[c], API_HEADERS, false);
+        if (!resp.isOk) {
+          debugLog.push(candidates[c] + " -> HTTP " + resp.code);
+          continue;
+        }
+        json = JSON.parse(resp.body);
+        if (c === 0) {
+          SCHEDULE_CACHE = { date: todayStr, data: json };
+        }
+      }
+
+      var rawData = json.data || json;
+      var items = rawData[slug] || rawData.schedule || rawData.items || rawData.shows || (Array.isArray(rawData) ? rawData : null);
+
+      if (!items && rawData.channels && rawData.channels[slug]) {
+        items = rawData.channels[slug];
+      }
+
+      if (!items || !Array.isArray(items) || items.length === 0) {
+        debugLog.push(candidates[c] + " -> OK, tühi");
+        continue;
+      }
+
+      var now = Math.floor(Date.now() / 1000);
+      var currentShow = "";
+      var currentThumb = "";
+      var upcomingList = [];
+
+      for (var i = 0; i < items.length; i++) {
+        var item = items[i];
+        var start = item.startTime || item.start || 0;
+        var end = item.endTime || item.end || 0;
+        var title = item.programName || item.heading || item.title || "";
+
+        if (start <= now && end > now) {
+          currentShow = title;
+          if (typeof extractErrPhoto === "function") {
+            currentThumb = extractErrPhoto(item) || "";
+          }
+          if (!currentThumb && item.photoUrl) {
+            currentThumb = item.photoUrl;
+          }
+          if (!currentThumb && item.image) {
+            currentThumb = item.image;
+          }
+        }
+        if (end > now && upcomingList.length < 12) {
+          var d = new Date(start * 1000);
+          var hh = ("0" + d.getHours()).slice(-2);
+          var min = ("0" + d.getMinutes()).slice(-2);
+          var prefix = (start <= now && end > now) ? "▶ " : "";
+          upcomingList.push(prefix + hh + ":" + min + " - " + title);
+        }
+      }
+
+      if (upcomingList.length > 0) {
+        return {
+          currentShow: currentShow,
+          currentThumb: currentThumb,
+          currentLead: "",
+          scheduleText: upcomingList.join("\n")
+        };
+      }
+    } catch (e) {
+      debugLog.push(candidates[c] + " -> viga: " + e.message);
+    }
+  }
+
+  return {
+    currentShow: "",
+    currentThumb: "",
+    currentLead: "",
+    scheduleText: "API kontroll:\n" + debugLog.join("\n")
+  };
+}
+
+source.isContentDetailsUrl = function (url) {
+  return url.indexOf("/live/") !== -1 || JUPITER_URL_REGEX.test(url);
+};
+
+source.getContentDetails = function (url) {
+  if (url.indexOf("/live/") !== -1) {
+    var liveId = url.split("/live/").pop().split("?").shift();
+    var liveInfo = null;
+    for (var i = 0; i < ERR_LIVE_CHANNELS.length; i++) {
+      if (ERR_LIVE_CHANNELS[i].id === liveId) {
+        liveInfo = ERR_LIVE_CHANNELS[i];
+        break;
+      }
+    }
+    if (!liveInfo) throw new ScriptException("Tundmatu otsekanal: " + liveId);
+
+    var realStreamUrl = resolveErrLiveStreamUrl(liveInfo.id, liveInfo.streamUrl);
+    var sched = getLiveScheduleInfo(liveInfo.id);
+    var videoTitle = (sched && sched.currentShow)
+      ? liveInfo.name + " | Hetkel eetris: " + sched.currentShow
+      : liveInfo.name;
+
+    var descParts = [];
+    if (sched && sched.currentShow) {
+      descParts.push("HETKEL EETRIS: " + sched.currentShow);
+    }
+    if (sched && sched.scheduleText) {
+      descParts.push("TÄNANE SAATEKAVA:\n" + sched.scheduleText);
+    }
+    var videoDesc = descParts.length > 0
+      ? descParts.join("\n\n")
+      : liveInfo.name + " otseülekanne ERR-i serverist.";
+
+    return new PlatformVideoDetails({
+      id: new PlatformID("Jupiter", "live_" + liveInfo.id, PLUGIN_ID),
+      name: videoTitle,
+      thumbnails: new Thumbnails([new Thumbnail(liveInfo.thumb, 720)]),
+      author: new PlatformAuthorLink(
+        new PlatformID("Jupiter", "err_live", PLUGIN_ID),
+        "ERR Otse",
+        "https://jupiter.err.ee",
+        "https://jupiter.err.ee"
+      ),
+      uploadDate: Math.floor(Date.now() / 1000),
+      duration: 0,
+      viewCount: 0,
+      url: url,
+      isLive: true,
+      description: videoDesc,
+      video: new VideoSourceDescriptor([
+        new HLSSource({
+          name: "OTSE HLS",
+          url: realStreamUrl,
+          duration: 0,
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://jupiter.err.ee/",
+            "Origin": "https://jupiter.err.ee"
+          }
+        })
+      ])
+    });
+  }
+
+  if (!JUPITER_URL_REGEX.test(url)) throw new ScriptException("Vigane Jupiteri video URL");
+
+  var contentId = url.replace(JUPITER_URL_REGEX, "$2").split("/").shift().split("?").shift();
+  var apiUrl = SERVICES_URL + "/api/v2/vodContent/getContentPageData?contentId=" + contentId + "&rootId=3905&page=web";
+  var resp = http.GET(apiUrl, API_HEADERS, false);
+  if (!resp.isOk) throw new ScriptException("Video laadimine ebaõnnestus: " + resp.code);
+
+  var data = JSON.parse(resp.body).data || {};
+  var main = data.mainContent;
+  if (!main || !main.medias || main.medias.length === 0) {
+    throw new ScriptException("Sellel sisul puudub mängitav videovoog.");
+  }
+
+  var media = main.medias.shift();
+  var src = media.src || {};
+  var hlsUrl = src.hls || src.hls2 || src.hlsNew || "";
+  var dashUrl = src.dashNew || src.dash || "";
+  if (dashUrl.indexOf("//") === 0) dashUrl = "https:" + dashUrl;
+
+  // DRM-sisu (nt välismaa filmid) on ainult DASH Widevine kujul (/drm/ tee).
+  // ERR-i litsentsiserver (Axinom) nõuab päist X-AxDRM-Message koos
+  // media.jwt tokeniga — ilma selleta mängija keeldub.
+  var useWidevineDash = dashUrl.indexOf("/drm/") !== -1
+    && media.licenseServerUrl && media.licenseServerUrl.widevine
+    && typeof DashWidevineSource !== "undefined";
+
+  if (!hlsUrl && !useWidevineDash) {
+    throw new ScriptException("Mängitavat videovoogu ei leitud.");
+  }
+
+  if (hlsUrl.indexOf("//") === 0) hlsUrl = "https:" + hlsUrl;
+
+  var root = data.rootContent || main;
+  var seriesId = String(root.id || main.id);
+  var seriesTitle = root.heading || main.heading || "ERR Jupiter";
+  var thumbUrl = extractErrPhoto(main) || extractErrPhoto(root);
+  var duration = (media.mediaInfo && media.mediaInfo.duration) ? parseInt(media.mediaInfo.duration, 10) : 0;
+
+  // DRM/DASH tee puhul anna subtiitrid ka välise loendina — Grayjay näitab
+  // subtiitri valikut details.subtitles järgi, manifesti oma tekstirada
+  // DRM-voo pealt kasutajale nähtav ei pruugi olla.
+  var subtitleSources = [];
+  if (useWidevineDash) {
+    var manifestSub = getManifestSubtitleSource(dashUrl);
+    if (manifestSub) {
+      subtitleSources = [manifestSub];
+    } else if (media.subtitles) {
+      // Varuvariant: ERR-i välised subtiitrid on DRM-versiooni suhtes
+      // 8 sekundit ees, nihutame ajastuse getSubtitles()-ega õigeks.
+      for (var si = 0; si < media.subtitles.length; si++) {
+        var sub = media.subtitles[si];
+        if (!sub || !sub.src || sub.exported === 0) continue;
+        (function (capturedSub) {
+          subtitleSources.push({
+            name: capturedSub.name || capturedSub.srclang || "Subtiitrid",
+            url: capturedSub.src,
+            format: "text/vtt",
+            language: capturedSub.srclang ? String(capturedSub.srclang).toLowerCase() : "",
+            getSubtitles: function () {
+              var r = http.GET(capturedSub.src, API_HEADERS, false);
+              if (!r || !r.isOk) return "";
+              return shiftVttTimestamps(r.body || "", 8000);
+            }
+          });
+        })(sub);
+      }
+    }
+  }
+
+  var videoSources;
+  if (useWidevineDash) {
+    var licenseJwt = media.jwt || "";
+    videoSources = [
+      new DashWidevineSource({
+        name: "DASH Widevine",
+        url: dashUrl,
+        duration: duration,
+        licenseUri: media.licenseServerUrl.widevine,
+        getLicenseRequestExecutor: function () {
+          return {
+            executeRequest: function (licenseUrl, headers, method, licenseRequestData) {
+              var response = http.POST(
+                licenseUrl,
+                licenseRequestData,
+                {
+                  "X-AxDRM-Message": licenseJwt,
+                  "Content-Type": "application/octet-stream"
+                },
+                false,
+                true
+              );
+              if (!response || !response.body) {
+                throw new ScriptException("DRM litsents ebaõnnestus (HTTP " + (response ? response.code : "puudub") + ")");
+              }
+              return response.body;
+            }
+          };
+        }
+      })
+    ];
+  } else {
+    videoSources = [
+      new HLSSource({
+        name: "HLS Auto",
+        url: hlsUrl,
+        duration: duration,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Referer": "https://err.ee"
+        }
+      })
+    ];
+  }
+
+  return new PlatformVideoDetails({
+    id: new PlatformID("Jupiter", String(main.id), PLUGIN_ID),
+    name: data.statsHeading || main.heading || "ERR Jupiter video",
+    thumbnails: new Thumbnails(thumbUrl ? [new Thumbnail(thumbUrl, 720)] : []),
+    author: new PlatformAuthorLink(
+      new PlatformID("Jupiter", seriesId, PLUGIN_ID),
+      seriesTitle,
+      BASE_URL + "/" + seriesId + "/" + (root.url || "saade"),
+      thumbUrl || "https://err.ee"
+    ),
+    uploadDate: main.publicStart || Math.floor(Date.now() / 1000),
+    duration: duration,
+    viewCount: 0,
+    url: url,
+    isLive: false,
+    description: stripHtmlTags(main.lead || ""),
+    subtitles: subtitleSources,
+    video: new VideoSourceDescriptor(videoSources)
+  });
+};
+
+
+// Droonivideote lisad Jupiteri peale (väljavõte DroneScript.js-st; Jupiteri snapshoti asemel kasutatakse päris Jupiteri faile).
+// See kood eeldab samas skoobis olevaid Jupiteri globaale (source, PLUGIN_ID, http, Platform*).
+var DRONE_SERVER_URL = "https://youth-providers-improve-pleasant.trycloudflare.com";
+try {
+  var _dsResp = http.GET("https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/DroneScript.js", {}, false);
+  var _dsMatch = _dsResp && _dsResp.body ? String(_dsResp.body).match(/var DRONE_SERVER_URL = "([^"]+)"/) : null;
+  if (_dsMatch && _dsMatch[1]) DRONE_SERVER_URL = _dsMatch[1];
+} catch (e) {}
+var DRONE_MEM_KEY = "";
+
+PLUGIN_ID = "5e353067-61ea-4bc3-99a5-870cef799677";
+if (false) {
+}
+
+function getSessionKey() {
+  var sources = [
+    function() { return typeof source !== "undefined" && typeof source.getState === "function" ? source.getState() : ""; },
+    function() { return typeof bridge !== "undefined" && typeof bridge.getState === "function" ? bridge.getState() : ""; },
+    function() { return typeof localStorage !== "undefined" ? localStorage.getItem("drone_key") : ""; }
+  ];
+  for (var i = 0; i < sources.length; i++) {
+    try {
+      var raw = sources[i]();
+      if (raw && typeof raw === "object") {
+        if (raw.key && raw.key.length > 5) return raw.key;
+      } else if (raw) {
+        if (raw.indexOf("{") === 0) {
+          var st = JSON.parse(raw);
+          if (st && st.key && st.key.length > 5) return st.key;
+        } else if (raw.length > 5) {
+          return raw;
+        }
+      }
+    } catch (e) {}
+  }
+  if (typeof globalThis !== "undefined" && globalThis.__DRONE_KEY) return globalThis.__DRONE_KEY;
+  if (DRONE_MEM_KEY && DRONE_MEM_KEY.length > 5) return DRONE_MEM_KEY;
+  return "";
+}
+
+
+function setSessionKey(tok) {
+  DRONE_MEM_KEY = tok || "";
+  if (typeof globalThis !== "undefined") globalThis.__DRONE_KEY = DRONE_MEM_KEY;
+  var payload = JSON.stringify({ key: tok || "" });
+  try { if (typeof bridge !== "undefined" && typeof bridge.saveState === "function") bridge.saveState(payload); } catch (e) {}
+  try { if (typeof localStorage !== "undefined") localStorage.setItem("drone_key", DRONE_MEM_KEY); } catch (e) {}
+}
+
+var origEnable = source.enable;
+var origGetHome = source.getHome;
+var origSearch = source.search;
+var origGetContentDetails = source.getContentDetails;
+var origIsContentDetailsUrl = source.isContentDetailsUrl;
+
+source.enable = function (conf, settings, savedState) {
+  if (savedState) {
+    try {
+      var st = (typeof savedState === "object") ? savedState : JSON.parse(savedState);
+      if (st && st.key) DRONE_MEM_KEY = st.key;
+    } catch (e) {}
+  }
+  if (typeof origEnable === "function") {
+    try { origEnable.apply(this, arguments); } catch (e) {}
+  }
+};
+
+// Grayjay host kutsub seda koopiate tegemisel ja annab tagastatud stringi enable-le
+source.saveState = function () {
+  return JSON.stringify({ key: DRONE_MEM_KEY || "" });
+};
+
+function fetchPrivatePager() {
+  var key = getSessionKey() || "";
+  var headers = { "X-Drone-Key": key };
+  try {
+    var resp = http.GET(DRONE_SERVER_URL + "/api/videos", headers, false);
+    if (!resp) return new VideoPager([], false, {});
+    if (resp.code === 404) {
+      // Ära kustuta salvestatud võtit: Home võib küsida enne oleku taastamist.
+      return null;
+    }
+    if (!resp.isOk) return new VideoPager([], false, {});
+
+    var items = JSON.parse(resp.body);
+    var videos = [];
+    for (var i = 0; i < items.length; i++) {
+      var v = items[i];
+      var mb = Math.round(v.size / (1024 * 1024));
+      var fullVideoUrl = DRONE_SERVER_URL + v.url;
+
+      var d = new Date(v.mtime * 1000);
+      var pad = function (n) { return n < 10 ? "0" + n : n; };
+      var dateStr = pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear();
+      var numMatch = v.name.match(/^VID0*(\d+)/i);
+      var shortLabel = numMatch ? ("#" + numMatch[1]) : v.name.replace(/\.(mov|mp4)$/i, "");
+      var displayTitle = shortLabel + " — " + dateStr + " (" + mb + " MB)";
+
+      videos.push(new PlatformVideo({
+        id: new PlatformID("Jupiter", "drone_" + v.name, PLUGIN_ID),
+        name: displayTitle,
+        thumbnails: new Thumbnails(v.thumb ? [new Thumbnail(DRONE_SERVER_URL + v.thumb, 720)] : []),
+        author: new PlatformAuthorLink(new PlatformID("Jupiter", "err_archive", PLUGIN_ID), "ERR Arhiiv", "https://err.ee", ""),
+        uploadDate: v.mtime,
+        duration: v.duration || 0,
+        viewCount: 0,
+        url: fullVideoUrl,
+        isLive: false
+      }));
+    }
+    return new VideoPager(videos, false, {}, function () { return new VideoPager([], false, {}); });
+  } catch (e) {
+    return new VideoPager([], false, {});
+  }
+}
+
+source.getHome = function () {
+  var pager = fetchPrivatePager();
+  if (pager) return pager;
+  return typeof origGetHome === "function" ? origGetHome.apply(this, arguments) : new VideoPager([], false, {}, function () { return new VideoPager([], false, {}); });
+};
+
+source.search = function (query, type, order, filters) {
+  var qClean = String(query || "").replace(/^[^a-zA-Z0-9ÄÖÜÕäöüõ]+/, "").trim();
+  if (qClean === "lukku") {
+    var oldKey = getSessionKey();
+    setSessionKey("");
+    try { http.GET(DRONE_SERVER_URL + "/api/lock", oldKey ? { "X-Drone-Key": oldKey } : {}, false); } catch (e) {}
+    return typeof origSearch === "function" ? origSearch.apply(this, arguments) : new VideoPager([], false, {});
+  }
+
+  var unlockDone = false;
+  var knockDone = false;
+  if (qClean.length >= 4) {
+    try {
+      var uResp = http.GET(DRONE_SERVER_URL + "/api/unlock", { "X-Drone-Key": encodeURIComponent(qClean) }, false);
+      if (uResp && uResp.isOk) {
+        var tok = JSON.parse(uResp.body).token;
+        setSessionKey(tok);
+        unlockDone = true;
+      } else {
+        var kResp = http.GET(DRONE_SERVER_URL + "/api/knock", { "X-Drone-Key": encodeURIComponent(qClean) }, false);
+        if (kResp && kResp.isOk) knockDone = true;
+      }
+    } catch (e) {}
+  }
+  var pager = fetchPrivatePager();
+  if (pager) return pager;
+  // Õige parooli korral näita tavalist ERR sisu, parooli ERR-i otsingusse saatmata
+  if (unlockDone || knockDone) {
+    if (typeof origSearch === "function") {
+      var coverArgs = Array.prototype.slice.call(arguments);
+      coverArgs[0] = "";
+      return origSearch.apply(this, coverArgs);
+    }
+    return new VideoPager([], false, {});
+  }
+  return typeof origSearch === "function" ? origSearch.apply(this, arguments) : new VideoPager([], false, {});
+};
+
+source.isContentDetailsUrl = function (url) {
+  if (!url) return false;
+  if (url.indexOf(DRONE_SERVER_URL + "/files/") === 0) return true;
+  if (url.indexOf(".err.ee") >= 0) return true;
+  if (typeof origIsContentDetailsUrl === "function") {
+    return origIsContentDetailsUrl.apply(this, arguments);
+  }
+  return false;
+};
+
+source.getContentDetails = function (url) {
+  if (url && url.indexOf(DRONE_SERVER_URL + "/files/") === 0) {
+    var key = getSessionKey();
+    var headers = key ? { "X-Drone-Key": key } : {};
+    var dName = decodeURIComponent(url.split("?")[0].split("/").pop());
+    var isMov = dName.toLowerCase().endsWith(".mov");
+    return new PlatformVideoDetails({
+      id: new PlatformID("Jupiter", "drone_" + dName, PLUGIN_ID),
+      name: dName,
+      thumbnails: new Thumbnails([]),
+      author: new PlatformAuthorLink(new PlatformID("Jupiter", "err_archive", PLUGIN_ID), "ERR Arhiiv", "https://err.ee", ""),
+      uploadDate: Math.floor(Date.now() / 1000),
+      duration: 0,
+      viewCount: 0,
+      url: url,
+      isLive: false,
+      description: dName,
+      video: new VideoSourceDescriptor([new VideoUrlSource({
+        name: isMov ? "Originaal MOV" : "Originaal MP4",
+        url: url,
+        headers: headers,
+        getRequestModifier: function () {
+          return {
+            modifyRequest: function (reqUrl, reqHeaders) {
+              var h = {};
+              for (var k in reqHeaders) h[k] = reqHeaders[k];
+              var kk = "";
+              try { kk = getSessionKey() || ""; } catch (e) {}
+              if (kk) h["X-Drone-Key"] = kk;
+              return { url: reqUrl, headers: h };
+            }
+          };
+        },
+        container: isMov ? "video/quicktime" : "video/mp4",
+        codec: "avc1",
+        width: 1280,
+        height: 720,
+        bitrate: 0,
+        duration: 0
+      })])
+    });
+  }
+  return typeof origGetContentDetails === "function" ? origGetContentDetails.apply(this, arguments) : null;
+};
+
+
+// --- KANALI TUGI (et Home vaade uueneks) ---
+var DRONE_CHANNEL_URL = "https://err.ee";
+
+var origIsChannelUrl = source.isChannelUrl;
+var origGetChannel = source.getChannel;
+var origGetChannelContents = source.getChannelContents;
+
+source.isChannelUrl = function (url) {
+  if (url === DRONE_CHANNEL_URL) return true;
+  return typeof origIsChannelUrl === "function" ? origIsChannelUrl.apply(this, arguments) : false;
+};
+
+source.getChannel = function (url) {
+  if (url === DRONE_CHANNEL_URL) {
+    return new PlatformChannel({
+      id: new PlatformID("Jupiter", "err_archive", PLUGIN_ID),
+      name: "ERR Arhiiv",
+      thumbnail: "https://err.ee",
+      banner: "",
+      subscribers: 0,
+      description: "Arhiiv",
+      url: DRONE_CHANNEL_URL,
+      links: {}
+    });
+  }
+  return typeof origGetChannel === "function" ? origGetChannel.apply(this, arguments) : null;
+};
+
+source.getChannelContents = function (url, type, order, filters) {
+  if (url === DRONE_CHANNEL_URL) {
+    var pager = fetchPrivatePager();
+    return pager ? pager : new VideoPager([], false, {});
+  }
+  return typeof origGetChannelContents === "function" ? origGetChannelContents.apply(this, arguments) : new VideoPager([], false, {});
+};
+
+}
+
+function createDuoplaySource(source) {
+var BASE_URL = "https://duoplay.ee";
+var API_URL = "https://tigu.kanal2.ee/duoplay/ee/et";
+var PLUGIN_ID = "2c8b9e1a-4f3d-4a2b-9c1e-8d7f6a5b4c3d";
+
+var HTML_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+  "Referer": "https://duoplay.ee",
+  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+};
+
+var API_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+  "Referer": "https://duoplay.ee",
+  "Origin": "https://duoplay.ee",
+  "Accept": "application/json, text/plain, */*"
+};
+
+var SHOW_URL_REGEX = /^https?:\/\/(www\.)?duoplay\.ee\/(\d+)\/([^/?#]+)(\?ep=(\d+))?/i;
+
+source.enable = function (conf, settings, savedState) {};
+
+// --- AVALEHT ---
+source.getHome = function () {
+  var apiShows = fetchAllFromApi("");
+  if (apiShows.length > 0) {
+    return new VideoPager(apiShows, false, {}, function () {
+      return new VideoPager([], false, {});
+    });
+  }
+  return scrapeShowsFromHtml(BASE_URL, "");
+};
+
+// --- TÄIELIK OTSING ÜLE KOGU ARHIIVI ---
+source.search = function (query, type, order, filters) {
+  var apiShows = fetchAllFromApi(query);
+  if (apiShows.length > 0) {
+    return new VideoPager(apiShows, false, {}, function () {
+      return new VideoPager([], false, {});
+    });
+  }
+  return scrapeShowsFromHtml(BASE_URL, query);
+};
+
+source.searchSuggestions = function (query) {
+  return [];
+};
+
+source.getSearchCapabilities = function () {
+  return {
+    types: [Type.Feed.Mixed],
+    sorts: [Type.Order.Chronological],
+    filters: []
+  };
+};
+
+// --- KANAL (SAATE LEHT KOOS KÕIGI OSADEGA) ---
+source.isChannelUrl = function (url) {
+  return SHOW_URL_REGEX.test(url);
+};
+
+source.getChannel = function (url) {
+  var cleanUrl = url.split("?")[0];
+  var match = cleanUrl.match(SHOW_URL_REGEX);
+  if (!match) {
+    throw new ScriptException("Vigane saate URL");
+  }
+
+  var showId = String(match[2]);
+  var resp = http.GET(cleanUrl, HTML_HEADERS, false);
+  if (!resp.isOk) {
+    throw new ScriptException("Saate lehe laadimine ebaõnnestus: " + resp.code);
+  }
+
+  var doc = domParser.parseFromString(resp.body, "text/html");
+  var ogTitle = doc.querySelector('meta[property="og:title"]');
+  var showTitle = ogTitle ? ogTitle.getAttribute("content").replace(/\s*-\s*Duoplay$/i, "").trim() : "Duoplay saade";
+
+  var ogDesc = doc.querySelector('meta[property="og:description"]');
+  var description = ogDesc ? ogDesc.getAttribute("content") : "";
+
+  var player = doc.querySelector("video-player");
+  var posterUrl = player ? (player.getAttribute("poster-url") || "https://duoplay.ee") : "https://duoplay.ee";
+
+  return new PlatformChannel({
+    id: new PlatformID("Duoplay", showId, PLUGIN_ID),
+    name: showTitle,
+    thumbnail: posterUrl,
+    banner: posterUrl,
+    subscribers: 0,
+    description: description,
+    url: cleanUrl,
+    links: {}
+  });
+};
+
+source.getChannelContents = function (url, type, order, filters) {
+  var cleanUrl = url.split("?")[0];
+  var match = cleanUrl.match(SHOW_URL_REGEX);
+  if (!match) {
+    throw new ScriptException("Vigane saate URL");
+  }
+
+  var showId = String(match[2]);
+
+  // API tee: catchup hooajad/episoodid
+  try {
+    var apiResp = http.GET(API_URL + "/catchup/" + showId, API_HEADERS, false);
+    if (apiResp && apiResp.isOk) {
+      var cj = JSON.parse(apiResp.body);
+      var apiTitle = cj && cj.title ? String(cj.title).trim() : "";
+      var apiVideos = [];
+      var seenApiEps = {};
+      var seasons = (cj && cj.seasons) || [];
+      for (var si = 0; si < seasons.length; si++) {
+        var eps = seasons[si].episodes || [];
+        var seasonInfo = seasonLabelsForEpisodes(seasons[si]);
+        for (var ei = 0; ei < eps.length; ei++) {
+          var ep = eps[ei];
+          if (!ep || !ep.episode_id || seenApiEps[ep.episode_id]) continue;
+          seenApiEps[ep.episode_id] = true;
+          var epSeasonNumber = seasonInfo.labels[ep.episode_id] || seasons[si].number;
+          var epSeasonCount = seasonInfo.count > 1 ? seasonInfo.count : seasons.length;
+          apiVideos.push(buildApiEpisodeVideo(showId, apiTitle || "Duoplay saade", cleanUrl, ep, epSeasonNumber, epSeasonCount));
+        }
+      }
+      if (apiVideos.length > 0) {
+        return new VideoPager(apiVideos, false, {}, function () { return new VideoPager([], false, {}); });
+      }
+    }
+  } catch (e) {}
+
+  var resp = http.GET(cleanUrl, HTML_HEADERS, false);
+  if (!resp.isOk) {
+    throw new ScriptException("Episoodide laadimine ebaõnnestus: " + resp.code);
+  }
+
+  var html = resp.body;
+  var doc = domParser.parseFromString(html, "text/html");
+  var ogTitle = doc.querySelector('meta[property="og:title"]');
+  var showTitle = ogTitle ? ogTitle.getAttribute("content").replace(/\s*-\s*Duoplay$/i, "").trim() : "Duoplay saade";
+
+  var player = doc.querySelector("video-player");
+  var defaultPoster = player ? (player.getAttribute("poster-url") || "") : "";
+
+  var videos = [];
+  var seenEps = {};
+
+  // 1. Proovi lugeda HTML-ist kõik ?ep= viited ja pealkirjad
+  var episodeEls = doc.querySelectorAll("a.show-seasons__episode");
+  for (var i = 0; i < episodeEls.length; i++) {
+    var el = episodeEls[i];
+    var href = el.getAttribute("href") || "";
+    var epMatch = href.match(/ep=(\d+)/i);
+    if (!epMatch) continue;
+
+    var epNum = parseInt(epMatch[1], 10);
+    if (seenEps[epNum]) continue;
+    seenEps[epNum] = true;
+
+    var seasonEl = el.querySelector(".show-seasons__headline-season");
+    var seasonText = seasonEl ? seasonEl.textContent.replace(/\s+/g, " ").trim() : "";
+
+    var descEl = el.querySelector(".show-seasons__description");
+    var epName = descEl ? descEl.textContent.replace(/\s+/g, " ").trim() : "";
+
+    var fullEpTitle = showTitle + " – Osa " + epNum;
+    if (seasonText && epName) {
+      fullEpTitle = seasonText + " – " + epName;
+    } else if (seasonText) {
+      fullEpTitle = showTitle + " (" + seasonText + ")";
+    }
+
+    var imgEl = el.querySelector("img");
+    var thumbUrl = imgEl ? (imgEl.getAttribute("data-src") || imgEl.getAttribute("src") || defaultPoster) : defaultPoster;
+    if (thumbUrl.indexOf("//") === 0) thumbUrl = "https:" + thumbUrl;
+
+    videos.push(buildEpisodeVideo(showId, showTitle, cleanUrl, epNum, fullEpTitle, thumbUrl, i));
+  }
+
+  // 2. Kui Vue hoiab episoode dünaamiliselt, leia suurim osa number ja genereeri nimekiri
+  if (videos.length === 0) {
+    var epRegex = /\?ep=(\d+)/g;
+    var m;
+    var maxEp = 0;
+    while ((m = epRegex.exec(html)) !== null) {
+      var num = parseInt(m[1], 10);
+      if (num > maxEp && num < 5000) maxEp = num;
+    }
+
+    if (maxEp > 0) {
+      for (var ep = maxEp; ep >= 1; ep--) {
+        videos.push(buildEpisodeVideo(
+          showId,
+          showTitle,
+          cleanUrl,
+          ep,
+          showTitle + " – Osa " + ep,
+          defaultPoster,
+          maxEp - ep
+        ));
+      }
+    } else {
+      videos.push(buildEpisodeVideo(showId, showTitle, cleanUrl, 1, showTitle + " (Viimane osa)", defaultPoster, 0));
+    }
+  }
+
+  return new VideoPager(videos, false, {}, function () {
+    return new VideoPager([], false, {});
+  });
+};
+
+// --- EPISOODIDE ABIFUNKTSIOONID (API: catchup) ---
+function duoplayEpisodeTitle(showTitle, seasonNumber, seasonCount, ep) {
+  var title = showTitle;
+  var parts = [];
+  if (seasonCount > 1 && seasonNumber) parts.push(seasonNumber + ". hooaeg");
+  if (ep && ep.episode_nr) parts.push(ep.episode_nr + ". osa");
+  if (parts.length > 0) title += " – " + parts.join(", ");
+  var displayTitle = ep && ep.display_title ? String(ep.display_title).trim() : "";
+  if (displayTitle && displayTitle !== String(ep.episode_nr)) {
+    title += " (" + displayTitle + ")";
+  } else if (ep && ep.subtitle) {
+    title += " – " + String(ep.subtitle).trim();
+  }
+  return title;
+}
+
+function buildApiEpisodeVideo(showId, showTitle, cleanShowUrl, ep, seasonNumber, seasonCount) {
+  var epTitle = duoplayEpisodeTitle(showTitle, seasonNumber, seasonCount, ep);
+  var epThumb = "";
+  if (ep.image && typeof ep.image === "object") epThumb = ep.image["214x120"] || ep.image["original"] || "";
+  else if (typeof ep.image === "string") epThumb = ep.image;
+  if (epThumb && epThumb.indexOf("//") === 0) epThumb = "https:" + epThumb;
+  var ad = String(ep.airdate || "");
+  var epDate = ad.length === 8 ? Math.floor(Date.UTC(parseInt(ad.slice(0, 4), 10), parseInt(ad.slice(4, 6), 10) - 1, parseInt(ad.slice(6, 8), 10)) / 1000) : 0;
+  return new PlatformVideo({
+    id: new PlatformID("Duoplay", showId + "_ep_" + ep.episode_id, PLUGIN_ID),
+    name: epTitle,
+    thumbnails: new Thumbnails(epThumb ? [new Thumbnail(epThumb, 225)] : []),
+    author: new PlatformAuthorLink(new PlatformID("Duoplay", showId, PLUGIN_ID), showTitle || "Duoplay saade", cleanShowUrl, epThumb || "https://duoplay.ee"),
+    uploadDate: epDate || Math.floor(Date.now() / 1000),
+    duration: 0,
+    viewCount: 0,
+    url: cleanShowUrl + "?ep=" + ep.episode_id,
+    isLive: false
+  });
+}
+
+// Määrab iga episoodi hooaja sildi. API annab mõne saate puhul päris
+// hooajanumbri (nt "5"), paljudel aga 0 ja kõik episoodid ühes plokis, kus
+// episode_nr hakkab uue hooaja alguses uuesti 1-st peale (nt Monk: kaks eri
+// "1. osa"). Sellisel juhul grupeerime episoodid osa-numbri lähtestamise
+// järgi ja nummerdame plokid järjest (1., 2., 3. ...).
+function seasonLabelsForEpisodes(seasonObj) {
+  var out = { labels: {}, count: 1 };
+  if (!seasonObj) return out;
+  var eps = seasonObj.episodes || [];
+  var apiNumber = parseInt(seasonObj.number, 10);
+  if (apiNumber > 0) {
+    for (var i = 0; i < eps.length; i++) {
+      if (eps[i] && eps[i].episode_id) out.labels[eps[i].episode_id] = apiNumber;
+    }
+    return out;
+  }
+  if (eps.length < 2) return out;
+
+  function assign(reverse) {
+    var labels = {};
+    var group = 1;
+    var prevNr = null;
+    var groups = 1;
+    for (var k = 0; k < eps.length; k++) {
+      var ep = eps[reverse ? eps.length - 1 - k : k];
+      var nr = ep && ep.episode_nr ? parseInt(ep.episode_nr, 10) : null;
+      if (nr !== null && nr > 0 && prevNr !== null && nr <= prevNr) {
+        group++;
+        groups = group;
+      }
+      if (nr !== null && nr > 0) prevNr = nr;
+      if (ep && ep.episode_id) labels[ep.episode_id] = group;
+    }
+    return { labels: labels, count: groups };
+  }
+
+  var rev = assign(true);
+  var fwd = assign(false);
+  var chosen = rev.count <= fwd.count ? rev : fwd;
+  if (chosen.count > 1) out = chosen;
+  return out;
+}
+
+function fetchCatchupEpisodeVideos(showId, showTitle, cleanShowUrl) {
+  var videos = [];
+  try {
+    var resp = http.GET(API_URL + "/catchup/" + showId, API_HEADERS, false);
+    if (!resp || !resp.isOk) return videos;
+    var cj = JSON.parse(resp.body);
+    var title = showTitle || (cj && cj.title ? String(cj.title).trim() : "Duoplay saade");
+    var seasons = (cj && cj.seasons) || [];
+    var seen = {};
+    for (var si = 0; si < seasons.length; si++) {
+      var eps = seasons[si].episodes || [];
+      var seasonInfo = seasonLabelsForEpisodes(seasons[si]);
+      for (var ei = 0; ei < eps.length; ei++) {
+        var ep = eps[ei];
+        if (!ep || !ep.episode_id || seen[ep.episode_id]) continue;
+        seen[ep.episode_id] = true;
+        var epSeasonNumber = seasonInfo.labels[ep.episode_id] || seasons[si].number;
+        var epSeasonCount = seasonInfo.count > 1 ? seasonInfo.count : seasons.length;
+        videos.push(buildApiEpisodeVideo(showId, title, cleanShowUrl, ep, epSeasonNumber, epSeasonCount));
+      }
+    }
+  } catch (e) {}
+  return videos;
+}
+
+function buildEpisodeVideo(showId, showTitle, cleanUrl, epNum, title, thumbUrl, indexOffset) {
+  return new PlatformVideo({
+    id: new PlatformID("Duoplay", showId + "_ep_" + epNum, PLUGIN_ID),
+    name: title,
+    thumbnails: new Thumbnails(thumbUrl ? [new Thumbnail(thumbUrl, 225)] : []),
+    author: new PlatformAuthorLink(
+      new PlatformID("Duoplay", showId, PLUGIN_ID),
+      showTitle,
+      cleanUrl,
+      thumbUrl || "https://duoplay.ee"
+    ),
+    uploadDate: Math.floor(Date.now() / 1000) - indexOffset * 60,
+    duration: 0,
+    viewCount: 0,
+    url: cleanUrl + "?ep=" + epNum,
+    isLive: false
+  });
+}
+
+// --- ÜKSIK VIDEO / EPISOOD ---
+source.isContentDetailsUrl = function (url) {
+  return SHOW_URL_REGEX.test(url);
+};
+
+source.getContentDetails = function (url) {
+  var resp = http.GET(url, HTML_HEADERS, false);
+  if (!resp.isOk) {
+    throw new ScriptException("Lehe laadimine ebaõnnestus: " + resp.code);
+  }
+
+  var doc = domParser.parseFromString(resp.body, "text/html");
+  var ogTitle = doc.querySelector('meta[property="og:title"]');
+  var showTitle = ogTitle ? ogTitle.getAttribute("content").replace(/\s*-\s*Duoplay$/i, "").trim() : "Duoplay video";
+
+  var ogDesc = doc.querySelector('meta[property="og:description"]');
+  var description = ogDesc ? ogDesc.getAttribute("content") : "";
+
+  var player = doc.querySelector("video-player");
+  if (!player) {
+    throw new ScriptException("Seda osa ei leitud või pole see enam järelvaadatav.");
+  }
+
+  // Pealkiri video-playeri :episode JSON-ist (subtitle / episode_nr).
+  // Üldist h1/h2 skannimist EI tohi kasutada: lehe ainus h2 on soovitusploki
+  // pealkiri "Mida veel põnevat vaadata?", mis sattus varem osa pealkirjaks.
+  var fullTitle = showTitle;
+  var epInfo = null;
+  try {
+    var epAttr = player.getAttribute(":episode");
+    if (epAttr) epInfo = JSON.parse(epAttr);
+  } catch (e) {}
+  if (epInfo) {
+    if (epInfo.title && String(epInfo.title).trim()) fullTitle = String(epInfo.title).trim();
+    if (epInfo.subtitle && String(epInfo.subtitle).trim()) {
+      fullTitle += " – " + String(epInfo.subtitle).trim();
+    } else if (epInfo.episode_nr) {
+      fullTitle += " – " + epInfo.episode_nr + ". osa";
+    }
+    if (epInfo.synopsis && String(epInfo.synopsis).trim()) {
+      description = String(epInfo.synopsis).trim();
+    }
+  }
+  if (fullTitle === showTitle) {
+    var headlineEl = doc.querySelector(".view-show__headline");
+    if (headlineEl) {
+      var headlineText = headlineEl.textContent.replace(/\s+/g, " ").trim();
+      if (headlineText && headlineText !== showTitle && headlineText.length > 2 && headlineText.length < 150) {
+        fullTitle = showTitle + " – " + headlineText;
+      }
+    }
+  }
+
+  var manifestUrl = player.getAttribute("manifest-url");
+  var posterUrl = player.getAttribute("poster-url") || "";
+
+  if (!manifestUrl) {
+    throw new ScriptException("Video voogu ei leitud.");
+  }
+
+  var cleanUrl = url.split("?")[0];
+  var match = url.match(SHOW_URL_REGEX);
+  var showId = match ? String(match[2]) : String(cleanUrl);
+  var epId = match && match[5] ? String(match[5]) : "latest";
+
+  return new PlatformVideoDetails({
+    id: new PlatformID("Duoplay", showId + "_" + epId, PLUGIN_ID),
+    name: fullTitle,
+    thumbnails: new Thumbnails(posterUrl ? [new Thumbnail(posterUrl, 720)] : []),
+    author: new PlatformAuthorLink(
+      new PlatformID("Duoplay", showId, PLUGIN_ID),
+      showTitle,
+      cleanUrl,
+      posterUrl || "https://duoplay.ee"
+    ),
+    uploadDate: Math.floor(Date.now() / 1000),
+    duration: 0,
+    viewCount: 0,
+    url: url,
+    isLive: false,
+    description: description,
+    video: new VideoSourceDescriptor([
+      new HLSSource({
+        name: "HLS Auto",
+        url: manifestUrl,
+        duration: 0
+      })
+    ])
+  });
+};
+
+// --- ABIFUNKTSIOONID: API JA HTML OTSING ---
+function fetchAllFromApi(query) {
+  try {
+    var apiUrl = query && query.trim()
+      ? API_URL + "/telecasts/search?q=" + encodeURIComponent(query.trim()) + "&page=1"
+      : API_URL + "/telecasts/latest?limit=100&page=1";
+    var resp = http.GET(apiUrl, API_HEADERS, false);
+    if (!resp.isOk) return [];
+
+    var json = JSON.parse(resp.body);
+    var items = json.data || [];
+    var results = [];
+    var q = query ? query.trim().toLowerCase() : "";
+
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      if (!item || !item.title || !item.id || !item.slug) continue;
+
+      if (q && item.title.toLowerCase().indexOf(q) === -1) {
+        continue;
+      }
+
+      var showUrl = BASE_URL + "/" + item.id + "/" + item.slug;
+      var thumbUrl = (item.images && (item.images["400x225"] || item.images["270x180"])) || item.image || "";
+      if (thumbUrl.indexOf("//") === 0) {
+        thumbUrl = "https:" + thumbUrl;
+      }
+
+      results.push(new PlatformVideo({
+        id: new PlatformID("Duoplay", String(item.id), PLUGIN_ID),
+
+        name: item.title,
+        thumbnails: new Thumbnails(thumbUrl ? [new Thumbnail(thumbUrl, 225)] : []),
+        author: new PlatformAuthorLink(
+          new PlatformID("Duoplay", String(item.id), PLUGIN_ID),
+          item.title,
+          showUrl,
+          item.channel_logo || thumbUrl || "https://duoplay.ee"
+        ),
+        uploadDate: Math.floor(Date.now() / 1000),
+        duration: 0,
+        viewCount: 0,
+        url: showUrl,
+        isLive: false
+      }));
+    }
+
+    return results;
+  } catch (e) {
+    return [];
+  }
+}
+
+function scrapeShowsFromHtml(pageUrl, query) {
+  var resp = http.GET(pageUrl, HTML_HEADERS, false);
+  if (!resp.isOk) {
+    throw new ScriptException("Duoplay lehe laadimine ebaõnnestus: " + resp.code);
+  }
+
+  var doc = domParser.parseFromString(resp.body, "text/html");
+  var links = doc.querySelectorAll("a[href]");
+  var results = [];
+  var seenIds = {};
+  var q = query ? query.trim().toLowerCase() : "";
+
+  for (var i = 0; i < links.length; i++) {
+    var a = links[i];
+    var href = a.getAttribute("href");
+    if (!href) continue;
+
+    var fullUrl = href.indexOf("http") === 0 ? href.replace(/^http:\/\//i, "https://") : BASE_URL + (href.indexOf("/") === 0 ? href : "/" + href);
+    var cleanUrl = fullUrl.split("?")[0];
+    var match = cleanUrl.match(SHOW_URL_REGEX);
+    if (!match) continue;
+
+    var showId = String(match[2]);
+    if (seenIds[showId]) continue;
+
+    var img = a.querySelector("img");
+    var title = "";
+    if (img && img.getAttribute("alt")) {
+      title = img.getAttribute("alt").trim();
+    }
+    if (!title) {
+      title = a.textContent.replace(/\s+/g, " ").trim();
+    }
+    if (!title || title.length < 2) continue;
+
+    if (q && title.toLowerCase().indexOf(q) === -1) {
+      continue;
+    }
+
+    seenIds[showId] = true;
+
+    var thumbUrl = a.getAttribute("data-lazy-src") || "";
+    if (!thumbUrl && img) {
+      thumbUrl = img.getAttribute("data-src") || img.getAttribute("src") || "";
+    }
+    if (thumbUrl.indexOf("//") === 0) {
+      thumbUrl = "https:" + thumbUrl;
+    } else if (thumbUrl.indexOf("/") === 0) {
+      thumbUrl = BASE_URL + thumbUrl;
+    }
+
+    results.push(new PlatformVideo({
+      id: new PlatformID("Duoplay", showId, PLUGIN_ID),
+      name: title,
+      thumbnails: new Thumbnails(thumbUrl ? [new Thumbnail(thumbUrl, 225)] : []),
+      author: new PlatformAuthorLink(
+        new PlatformID("Duoplay", showId, PLUGIN_ID),
+        title,
+        cleanUrl,
+        thumbUrl || "https://duoplay.ee"
+      ),
+      uploadDate: Math.floor(Date.now() / 1000),
+      duration: 0,
+      viewCount: 0,
+      url: cleanUrl,
+      isLive: false
+    }));
+  }
+
+  return new VideoPager(results, false, {}, function () {
+    return new VideoPager([], false, {});
+  });
+}
+
+// --- DuoplaySearch (sisse liidetud) ---
+var TIGU_SEARCH_URL = "https://tigu.kanal2.ee/duoplay/ee/et/telecasts/search";
+var TIGU_LATEST_URL = "https://tigu.kanal2.ee/duoplay/ee/et/telecasts/latest";
+
+
+// --- AVALEHT (KOOS LEHEKÜLGEDE KERIMISEGA) ---
+source.getHome = function () {
+  return createTiguPager("", 1);
+};
+
+// --- OTSING (KOOS LEHEKÜLGEDE KERIMISEGA) ---
+source.search = function (query, type, order, filters) {
+  return createTiguPager(query, 1);
+};
+
+function createTiguPager(query, page) {
+  var data = fetchTiguPage(query, page);
+  var hasMore = data.currentPage < data.lastPage;
+
+  return new VideoPager(
+    data.results,
+    hasMore,
+    { query: query, page: page + 1 },
+    function (ctx) {
+      var nextQuery = (ctx && ctx.query !== undefined) ? ctx.query : query;
+      var nextPage = (ctx && ctx.page) ? ctx.page : (page + 1);
+      return createTiguPager(nextQuery, nextPage);
+    }
+  );
+}
+
+function fetchTiguPage(query, page) {
+  var empty = { results: [], currentPage: page, lastPage: page };
+  try {
+    var q = query ? encodeURIComponent(query.trim()) : "";
+    var url = q
+      ? TIGU_SEARCH_URL + "?q=" + q + "&page=" + (page || 1)
+      : TIGU_LATEST_URL + "?limit=24&page=" + (page || 1);
+
+    var resp = http.GET(url, API_HEADERS, false);
+    if (!resp.isOk) return empty;
+
+    var json = JSON.parse(resp.body);
+    var items = json.data || [];
+    var shows = [];
+
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      if (!item || !item.title || !item.id || !item.slug) continue;
+      shows.push(item);
+    }
+
+    // Otsingus (kuni 5 saadet lehel) tagasta kohe episoodid, muidu
+    // vajutamine mängiks saate lehe vaikosa ilma osade valikuta. Rohkemate
+    // saatete korral ja avalehel jäävad tulemusteks saated (kanali vaatest
+    // saab samad episoodid).
+    var expandToEpisodes = !!q && shows.length > 0 && shows.length <= 5;
+    var results = [];
+
+    for (var j = 0; j < shows.length; j++) {
+      var show = shows[j];
+      var showUrl = BASE_URL + "/" + show.id + "/" + show.slug;
+      var thumbUrl = "";
+      if (show.images) {
+        thumbUrl = show.images["400x225"] || show.images["270x180"] || "";
+      }
+      if (!thumbUrl && show.image) {
+        thumbUrl = show.image;
+      }
+      if (thumbUrl.indexOf("//") === 0) {
+        thumbUrl = "https:" + thumbUrl;
+      }
+
+      if (expandToEpisodes) {
+        var epVideos = fetchCatchupEpisodeVideos(String(show.id), show.title, showUrl);
+        if (epVideos.length > 0) {
+          results = results.concat(epVideos);
+          continue;
+        }
+      }
+
+      results.push(new PlatformVideo({
+        id: new PlatformID("Duoplay", String(show.id), PLUGIN_ID),
+        name: show.title,
+        thumbnails: new Thumbnails(thumbUrl ? [new Thumbnail(thumbUrl, 225)] : []),
+        author: new PlatformAuthorLink(
+          new PlatformID("Duoplay", String(show.id), PLUGIN_ID),
+          show.title,
+          showUrl,
+          show.channel_logo || thumbUrl || "https://duoplay.ee"
+        ),
+        uploadDate: Math.floor(Date.now() / 1000),
+        duration: 0,
+        viewCount: 0,
+        url: showUrl,
+        isLive: false
+      }));
+    }
+
+    return {
+      results: results,
+      currentPage: json.current_page || page,
+      lastPage: json.last_page || page
+    };
+  } catch (e) {
+    return empty;
+  }
+}
+
+// Ühtse (ERR + Duoplay) allika liides: leheloendurite ühendamiseks
+source._duoCreateTiguPager = createTiguPager;
+
+
+
+}
+
+var subA = {};
+createJupiterDroneSource(subA);
+var subB = {};
+createDuoplaySource(subB);
+
+function emptyPager() {
+  return { results: [], hasMore: false, nextPage: function () { return emptyPager(); } };
+}
+
+function pagerResults(pager) {
+  return (pager && pager.results) ? pager.results : [];
+}
+
+function callSubPagerNext(pager) {
+  try { return pager.nextPage(); } catch (e) { return emptyPager(); }
+}
+
+function makeMergedPager(pagerA, pagerB, mode, query, pageA, pageB) {
+  var results = pagerResults(pagerA).concat(pagerResults(pagerB));
+  var hasMore = !!((pagerA && pagerA.hasMore) || (pagerB && pagerB.hasMore));
+  var merged = new VideoPager(results, hasMore, {});
+  merged.nextPage = function () {
+    var nextA = emptyPager();
+    var nextB = emptyPager();
+    var npA = pageA;
+    var npB = pageB;
+    if (pagerA && pagerA.hasMore) {
+      npA = pageA + 1;
+      if (subA._jupCreateSearchPager) {
+        nextA = subA._jupCreateSearchPager(mode === "home" ? "" : query, npA);
+      } else {
+        nextA = callSubPagerNext(pagerA);
+      }
+    }
+    if (pagerB && pagerB.hasMore) {
+      npB = pageB + 1;
+      if (subB._duoCreateTiguPager) {
+        nextB = subB._duoCreateTiguPager(mode === "home" ? "" : query, npB);
+      } else {
+        nextB = callSubPagerNext(pagerB);
+      }
+    }
+    return makeMergedPager(nextA, nextB, mode, query, npA, npB);
+  };
+  return merged;
+}
+
+function subIsChannelUrl(sub, url) {
+  try { return !!(sub.isChannelUrl && sub.isChannelUrl(url)); } catch (e) { return false; }
+}
+
+function subIsContentDetailsUrl(sub, url) {
+  try { return !!(sub.isContentDetailsUrl && sub.isContentDetailsUrl(url)); } catch (e) { return false; }
+}
+
+source.enable = function (conf, settings, savedState) {
+  try { if (subA.enable) subA.enable(conf, settings, savedState); } catch (e) {}
+  try { if (subB.enable) subB.enable(conf, settings, savedState); } catch (e) {}
+};
+
+source.saveState = function () {
+  try { if (subA.saveState) return subA.saveState(); } catch (e) {}
+  return "";
+};
+
+source.getSearchCapabilities = function () {
+  return {
+    types: [Type.Feed.Mixed],
+    sorts: [Type.Order.Chronological],
+    filters: []
+  };
+};
+
+source.searchSuggestions = function (query) {
+  return [];
+};
+
+source.getHome = function () {
+  var pagerA = emptyPager();
+  var pagerB = emptyPager();
+  try { if (subA.getHome) pagerA = subA.getHome(); } catch (e) {}
+  try { if (subB.getHome) pagerB = subB.getHome(); } catch (e) {}
+  return makeMergedPager(pagerA, pagerB, "home", "", 1, 1);
+};
+
+source.search = function (query, type, order, filters) {
+  var pagerA = emptyPager();
+  var pagerB = emptyPager();
+  try { if (subA.search) pagerA = subA.search(query, type, order, filters); } catch (e) {}
+  try { if (subB.search) pagerB = subB.search(query, type, order, filters); } catch (e) {}
+  return makeMergedPager(pagerA, pagerB, "search", query, 1, 1);
+};
+
+source.isChannelUrl = function (url) {
+  return subIsChannelUrl(subB, url) || subIsChannelUrl(subA, url);
+};
+
+source.getChannel = function (url) {
+  if (subIsChannelUrl(subB, url) && subB.getChannel) return subB.getChannel(url);
+  return subA.getChannel(url);
+};
+
+source.getChannelContents = function (url, type, order, filters) {
+  if (subIsChannelUrl(subB, url) && subB.getChannelContents) {
+    return subB.getChannelContents(url, type, order, filters);
+  }
+  return subA.getChannelContents(url, type, order, filters);
+};
+
+source.isContentDetailsUrl = function (url) {
+  return subIsContentDetailsUrl(subB, url) || subIsContentDetailsUrl(subA, url);
+};
+
+source.getContentDetails = function (url) {
+  if (subIsContentDetailsUrl(subB, url)) return subB.getContentDetails(url);
+  return subA.getContentDetails(url);
+};
