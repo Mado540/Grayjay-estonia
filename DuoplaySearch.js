@@ -1,4 +1,5 @@
 var TIGU_SEARCH_URL = "https://tigu.kanal2.ee/duoplay/ee/et/telecasts/search";
+var TIGU_LATEST_URL = "https://tigu.kanal2.ee/duoplay/ee/et/telecasts/latest";
 
 
 // --- AVALEHT (KOOS LEHEKÜLGEDE KERIMISEGA) ---
@@ -31,10 +32,9 @@ function fetchTiguPage(query, page) {
   var empty = { results: [], currentPage: page, lastPage: page };
   try {
     var q = query ? encodeURIComponent(query.trim()) : "";
-    var url = TIGU_SEARCH_URL + "?page=" + (page || 1);
-    if (q) {
-      url += "&q=" + q;
-    }
+    var url = q
+      ? TIGU_SEARCH_URL + "?q=" + q + "&page=" + (page || 1)
+      : TIGU_LATEST_URL + "?limit=24&page=" + (page || 1);
 
     var resp = http.GET(url, API_HEADERS, false);
     if (!resp.isOk) return empty;

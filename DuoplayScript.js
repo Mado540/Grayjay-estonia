@@ -1,5 +1,5 @@
 var BASE_URL = "https://duoplay.ee";
-var API_URL = "https://kanal2.ee";
+var API_URL = "https://tigu.kanal2.ee/duoplay/ee/et";
 var PLUGIN_ID = "2c8b9e1a-4f3d-4a2b-9c1e-8d7f6a5b4c3d";
 
 var HTML_HEADERS = {
@@ -101,6 +101,48 @@ source.getChannelContents = function (url, type, order, filters) {
   }
 
   var showId = String(match[2]);
+
+  // API tee: catchup hooajad/episoodid
+  try {
+    var apiResp = http.GET(API_URL + "/catchup/" + showId, API_HEADERS, false);
+    if (apiResp && apiResp.isOk) {
+      var cj = JSON.parse(apiResp.body);
+      var apiTitle = cj && cj.title ? String(cj.title).trim() : "";
+      var apiVideos = [];
+      var seenApiEps = {};
+      var seasons = (cj && cj.seasons) || [];
+      for (var si = 0; si < seasons.length; si++) {
+        var eps = seasons[si].episodes || [];
+        for (var ei = 0; ei < eps.length; ei++) {
+          var ep = eps[ei];
+          if (!ep || !ep.episode_id || seenApiEps[ep.episode_id]) continue;
+          seenApiEps[ep.episode_id] = true;
+          var epTitle = ep.display_title ? String(ep.display_title).trim() : (apiTitle + " – Osa " + ep.episode_nr);
+          var epThumb = "";
+          if (ep.image && typeof ep.image === "object") epThumb = ep.image["214x120"] || ep.image["original"] || "";
+          else if (typeof ep.image === "string") epThumb = ep.image;
+          if (epThumb && epThumb.indexOf("//") === 0) epThumb = "https:" + epThumb;
+          var ad = String(ep.airdate || "");
+          var epDate = ad.length === 8 ? Math.floor(Date.UTC(parseInt(ad.slice(0, 4), 10), parseInt(ad.slice(4, 6), 10) - 1, parseInt(ad.slice(6, 8), 10)) / 1000) : 0;
+          apiVideos.push(new PlatformVideo({
+            id: new PlatformID("Duoplay", showId + "_ep_" + ep.episode_id, PLUGIN_ID),
+            name: epTitle,
+            thumbnails: new Thumbnails(epThumb ? [new Thumbnail(epThumb, 225)] : []),
+            author: new PlatformAuthorLink(new PlatformID("Duoplay", showId, PLUGIN_ID), apiTitle || "Duoplay saade", cleanUrl, epThumb || "https://duoplay.ee"),
+            uploadDate: epDate || Math.floor(Date.now() / 1000),
+            duration: 0,
+            viewCount: 0,
+            url: cleanUrl + "?ep=" + ep.episode_id,
+            isLive: false
+          }));
+        }
+      }
+      if (apiVideos.length > 0) {
+        return new VideoPager(apiVideos, false, {}, function () { return new VideoPager([], false, {}); });
+      }
+    }
+  } catch (e) {}
+
   var resp = http.GET(cleanUrl, HTML_HEADERS, false);
   if (!resp.isOk) {
     throw new ScriptException("Episoodide laadimine ebaõnnestus: " + resp.code);
@@ -278,7 +320,9 @@ source.getContentDetails = function (url) {
 // --- ABIFUNKTSIOONID: API JA HTML OTSING ---
 function fetchAllFromApi(query) {
   try {
-    var apiUrl = API_URL + "/telecasts?limit=1000";
+    var apiUrl = query && query.trim()
+      ? API_URL + "/telecasts/search?q=" + encodeURIComponent(query.trim()) + "&page=1"
+      : API_URL + "/telecasts/latest?limit=100&page=1";
     var resp = http.GET(apiUrl, API_HEADERS, false);
     if (!resp.isOk) return [];
 
