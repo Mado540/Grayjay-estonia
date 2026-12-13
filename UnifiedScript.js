@@ -1623,8 +1623,24 @@ source.search = function (query, type, order, filters) {
   return createTiguPager(query, 1);
 };
 
+function alternateHyphenQuery(query) {
+  if (!query) return null;
+  var t = query.trim().replace(/\s+-\s+/g, "-").replace(/\s+/g, "-");
+  return t !== query.trim() ? t : null;
+}
+
 function createTiguPager(query, page) {
   var data = fetchTiguPage(query, page);
+  // Mõned saated on nimekirjas sidekriipsuga (nt "A-Rühm") — API ei leia
+  // neid tühikuga ("a rühm") kirjutades. Tühja tulemuse korral proovi
+  // ka sidekriipsuga varianti.
+  if (page === 1 && query && data.results.length === 0) {
+    var altQuery = alternateHyphenQuery(query);
+    if (altQuery) {
+      var altData = fetchTiguPage(altQuery, page);
+      if (altData.results.length > 0) data = altData;
+    }
+  }
   var hasMore = data.currentPage < data.lastPage;
 
   return new VideoPager(
