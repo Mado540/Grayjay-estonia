@@ -59,3 +59,36 @@ pidid jääma nähtamatuks ega tohtinud kasutajakogemust muuta.
   tahtlikult kettale pikaajaliselt, ainult sessiooni jooksul.
 - Sisse liidetud baassnapshot ei uuene ise — baasi uuendused tuleb
   käsitsi uuesti sisse liita ja skript allkirjastada.
+
+## Ühtne plugin (ERR + Duoplay + Droon)
+
+- Ühtne plugin on üks allkirjastatud skriptifail (`UnifiedScript.js`),
+  mis koostatakse `build-unified.py`-ga allikafailidest
+  (JupiterMain/Search/Video + DroneAdditions ühes skoobis,
+  DuoplayScript eraldi skoobis, peal ühendav delegatsioon).
+  Runtime `eval`-it ega failide allalaadimist ei kasutata ja
+  konfiguratsioonis on `allowEval: false`.
+- Allkirjastamine toimub iga väljaande juures lokaalselt
+  (`sign-plugin.py`, sama võtmega mis Duoplay). GitHub Actions
+  kontrollib iga pushi juures ainult avaliku võtmega: allkirjad
+  kehtivad, kimp on värske (`build-unified.py` väljundiga võrdlus),
+  `allowEval` on väljas ja `allowUrls` ei sisalda `everywhere`.
+  Privaatvõtit GitHubi ei panda.
+- `allowUrls` on kitsendatud konkreetsetele domeenidele
+  (ERR-i domeenid, Duoplay/Tigu, Axinomi litsentsiserver,
+  GitHub raw, `*.trycloudflare.com` droonitunneli jaoks,
+  `*.euddn.net` Duoplay voogude jaoks). Erinevalt vanast
+  droonipluginast ei sõltu drooniserveri aadress configi
+  domeenikande täpsest hostist: loader loeb elava tunneli
+  aadressi GitHubis hoitavas `DroneScript.js`-is (seda uuendab
+  senine `start-cftunnel.sh` automaatika) ja asendab sellega
+  `DroneAdditions.js`-is oleva staatilise aadressi enne laadimist.
+- `allowSaveState: true` on configis ja ühtne plugin delegeerib
+  `saveState`/`enable(savedState)` drooni alampluginule, nii et
+  drooni sessioonivõti liigub koopiate vahel nagu vanas
+  droonipliginas. Päevaste paroolide roteerimine
+  (`update_passwords.py`, ERR-i pealkirjad → knock/unlock),
+  MOV→MP4 teisendus ja tunneli restart jäävad serveripoolseks
+  automaatikaks ega vaja plugina muutmist.
+- Plugina ikoon on püsiva aadressiga PNG GitHubis
+  (`UnifiedIcon.png`), mitte veebisaidi HTML-aadressil.
