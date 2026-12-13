@@ -10,7 +10,7 @@
     "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/DuoplayScript.js",
     "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/DuoplaySearch.js"
   ],
-  "version": 4,
+  "version": 5,
   "iconUrl": "https://duoplay.ee",
   "id": "2c8b9e1a-4f3d-4a2b-9c1e-8d7f6a5b4c3d",
   "scriptSignature": "",
@@ -26,4 +26,3 @@
   "constants": {},
   "settings": []
 }
-
