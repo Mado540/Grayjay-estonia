@@ -449,7 +449,17 @@ source.getContentDetails = function (url) {
   var media = main.medias.shift();
   var src = media.src || {};
   var hlsUrl = src.hls || src.hls2 || src.hlsNew || "";
-  if (!hlsUrl) {
+  var dashUrl = src.dashNew || src.dash || "";
+  if (dashUrl.indexOf("//") === 0) dashUrl = "https:" + dashUrl;
+
+  // DRM-sisu (nt välismaa filmid) on ainult DASH Widevine kujul (/drm/ tee).
+  // ERR-i litsentsiserver (Axinom) nõuab päist X-AxDRM-Message koos
+  // media.jwt tokeniga — ilma selleta mängija keeldub.
+  var useWidevineDash = dashUrl.indexOf("/drm/") !== -1
+    && media.licenseServerUrl && media.licenseServerUrl.widevine
+    && typeof DashWidevineSource !== "undefined";
+
+  if (!hlsUrl && !useWidevineDash) {
     throw new ScriptException("Mängitavat videovoogu ei leitud.");
   }
 
@@ -460,6 +470,51 @@ source.getContentDetails = function (url) {
   var seriesTitle = root.heading || main.heading || "ERR Jupiter";
   var thumbUrl = extractErrPhoto(main) || extractErrPhoto(root);
   var duration = (media.mediaInfo && media.mediaInfo.duration) ? parseInt(media.mediaInfo.duration, 10) : 0;
+
+  var videoSources;
+  if (useWidevineDash) {
+    var licenseJwt = media.jwt || "";
+    videoSources = [
+      new DashWidevineSource({
+        name: "DASH Widevine",
+        url: dashUrl,
+        duration: duration,
+        licenseUri: media.licenseServerUrl.widevine,
+        getLicenseRequestExecutor: function () {
+          return {
+            executeRequest: function (licenseUrl, headers, method, licenseRequestData) {
+              var response = http.POST(
+                licenseUrl,
+                licenseRequestData,
+                {
+                  "X-AxDRM-Message": licenseJwt,
+                  "Content-Type": "application/octet-stream"
+                },
+                false,
+                true
+              );
+              if (!response || !response.body) {
+                throw new ScriptException("DRM litsents ebaõnnestus (HTTP " + (response ? response.code : "puudub") + ")");
+              }
+              return response.body;
+            }
+          };
+        }
+      })
+    ];
+  } else {
+    videoSources = [
+      new HLSSource({
+        name: "HLS Auto",
+        url: hlsUrl,
+        duration: duration,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Referer": "https://err.ee"
+        }
+      })
+    ];
+  }
 
   return new PlatformVideoDetails({
     id: new PlatformID("Jupiter", String(main.id), PLUGIN_ID),
@@ -477,17 +532,7 @@ source.getContentDetails = function (url) {
     url: url,
     isLive: false,
     description: stripHtmlTags(main.lead || ""),
-    video: new VideoSourceDescriptor([
-      new HLSSource({
-        name: "HLS Auto",
-        url: hlsUrl,
-        duration: duration,
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-          "Referer": "https://err.ee"
-        }
-      })
-    ])
+    video: new VideoSourceDescriptor(videoSources)
   });
 };
 
