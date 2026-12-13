@@ -6,7 +6,7 @@
   "sourceUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedConfig.json",
   "repositoryUrl": "https://github.com/Mado540/Grayjay-estonia/",
   "scriptUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedScript.js",
-  "version": 8,
+  "version": 9,
   "iconUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedIcon.png",
   "id": "5e353067-61ea-4bc3-99a5-870cef799677",
   "scriptSignature": "kSHvXCsJEb/MYd8a48+ww4f+IpkyIKI6wDKMqBffoTZya+RfHPWJhDTXowjY2qspIGDhParwQWnkpGvf2DomBNUAxNTpldgeZa6RS1hRajWsE+TpUjTGQ2XGwxftGzuRzjC+0pB6/glzMO2hBbq5qim10KwR8NpboByQMo7ueFFjn2OpkSux38OXRIa1kpALimpgWgBJRUR6ynvqRx9/fY6f/R4UBDFfH5YV/sFCVs4FTfEUjLbOZbfWrkmQHYGD6fmFDjDdzMuaSO/6m3b7lpJLDn2uTOUBJADyci3gs1EPV5zw3NPk5ln6cMrHJSUDQZ1BQKnanc44DwLKAityZA==",
@@ -17,6 +17,7 @@
     "Utilities"
   ],
   "allowEval": false,
+  "allowSaveState": true,
   "allowUrls": [
     "err.ee",
     ".err.ee",
