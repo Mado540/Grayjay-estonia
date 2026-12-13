@@ -18,7 +18,9 @@ for (var i = 0; i < files.length; i++) {
 eval(fullScript);
 
 // Testplugina eraldi ID, et see ei asendaks tavalist Jupiteri pluginat.
-PLUGIN_ID = "95965a92-f79d-439e-8c06-d7d310ce918b";
+// NB: paljast PLUGIN_ID omistamist ei tohi teha — eval()'iga laetud muutujad
+// ei leki Grayjay V8-s peaskripti ja see annab ReferenceErrori installimisel.
+var DRM_TEST_PLUGIN_ID = "95965a92-f79d-439e-8c06-d7d310ce918b";
 
 var originalGetContentDetails = source.getContentDetails;
 source.getContentDetails = function (url) {
@@ -60,11 +62,11 @@ source.getContentDetails = function (url) {
   var thumbUrl = extractErrPhoto(main) || extractErrPhoto(root);
 
   return new PlatformVideoDetails({
-    id: new PlatformID("Jupiter", String(main.id), PLUGIN_ID),
+    id: new PlatformID("Jupiter", String(main.id), DRM_TEST_PLUGIN_ID),
     name: (data.statsHeading || main.heading || "ERR Jupiter video") + " [DRM TEST]",
     thumbnails: new Thumbnails(thumbUrl ? [new Thumbnail(thumbUrl, 720)] : []),
     author: new PlatformAuthorLink(
-      new PlatformID("Jupiter", seriesId, PLUGIN_ID),
+      new PlatformID("Jupiter", seriesId, DRM_TEST_PLUGIN_ID),
       seriesTitle,
       BASE_URL + "/" + seriesId + "/" + (root.url || "saade"),
       thumbUrl || "https://err.ee"
