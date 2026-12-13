@@ -5,7 +5,7 @@
   "authorUrl": "https://jupiter.err.ee",
   "sourceUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/JupiterDrmTestConfig.json",
   "repositoryUrl": "https://github.com/Mado540/Grayjay-estonia/",
-  "scriptUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/JupiterDrmTestLoader.js",
+  "scriptUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/ccf614f56a9becac4e2cd414b7de4659d89925c5/JupiterDrmTestLoader.js",
   "version": 2,
   "iconUrl": "https://err.ee",
   "id": "95965a92-f79d-439e-8c06-d7d310ce918b",
