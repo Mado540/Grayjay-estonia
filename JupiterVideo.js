@@ -471,6 +471,23 @@ source.getContentDetails = function (url) {
   var thumbUrl = extractErrPhoto(main) || extractErrPhoto(root);
   var duration = (media.mediaInfo && media.mediaInfo.duration) ? parseInt(media.mediaInfo.duration, 10) : 0;
 
+  // DRM/DASH tee puhul anna subtiitrid ka välise loendina — Grayjay näitab
+  // subtiitri valikut details.subtitles järgi, manifesti oma tekstirada
+  // DRM-voo pealt kasutajale nähtav ei pruugi olla.
+  var subtitleSources = [];
+  if (useWidevineDash && media.subtitles) {
+    for (var si = 0; si < media.subtitles.length; si++) {
+      var sub = media.subtitles[si];
+      if (!sub || !sub.src || sub.exported === 0) continue;
+      subtitleSources.push({
+        name: sub.name || sub.srclang || "Subtiitrid",
+        url: sub.src,
+        format: "text/vtt",
+        language: sub.srclang ? String(sub.srclang).toLowerCase() : ""
+      });
+    }
+  }
+
   var videoSources;
   if (useWidevineDash) {
     var licenseJwt = media.jwt || "";
@@ -532,6 +549,7 @@ source.getContentDetails = function (url) {
     url: url,
     isLive: false,
     description: stripHtmlTags(main.lead || ""),
+    subtitles: subtitleSources,
     video: new VideoSourceDescriptor(videoSources)
   });
 };
