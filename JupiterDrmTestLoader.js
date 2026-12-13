@@ -1,6 +1,44 @@
 // DRM TEST ONLY: laadib tavalise Jupiteri plugina ja asendab ainult filmi
 // "Ämblikmees: Kodust kaugel" (1610020172) voo DashWidevineSource-iga.
 // Kõik muu käitub nagu tavaline Jupiter.
+//
+// NB: wrapper on defineeritud väljaspool eval() Jupiteri faile, seega EI tohi
+// ta kasutada eval()'i skoobis olevaid nimesid (JUPITER_URL_REGEX, SERVICES_URL,
+// API_HEADERS, BASE_URL, PLUGIN_ID, extractErrPhoto, stripHtmlTags) — Grayjay
+// V8-s need peaskripti ei leki. Kõik vajalik on allpool lokaalselt kopeeritud.
+
+var DRM_TEST_PLUGIN_ID = "95965a92-f79d-439e-8c06-d7d310ce918b";
+var DRM_TEST_BASE_URL = "https://jupiter.err.ee";
+var DRM_TEST_SERVICES_URL = "https://services.err.ee";
+var DRM_TEST_URL_REGEX = /^https?:\/\/([a-z0-9-]+\.)?err\.ee\/(\d+)(\/[^/?#]+)?/i;
+var DRM_TEST_API_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+  "Referer": "https://jupiter.err.ee/",
+  "Origin": "https://jupiter.err.ee",
+  "Accept": "application/json, text/plain, */*"
+};
+
+function drmTestExtractErrPhoto(item) {
+  var url = "";
+  if (item.horizontalPhotos && item.horizontalPhotos.length > 0) {
+    var pt = item.horizontalPhotos[0].photoTypes;
+    if (pt) {
+      url = (pt["26"] && pt["26"].url) || (pt["17"] && pt["17"].url) || (pt["34"] && pt["34"].url) || "";
+    }
+    if (!url) url = item.horizontalPhotos[0].photoUrlBase || "";
+  }
+  if (!url && item.photos && item.photos.length > 0) {
+    url = item.photos[0].photoUrlBase || item.photos[0].photoUrlOriginal || "";
+  }
+  if (url.indexOf("//") === 0) url = "https:" + url;
+  return url;
+}
+
+function drmTestStripHtmlTags(str) {
+  if (!str) return "";
+  return str.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
 var files = [
   "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/JupiterMain.js",
   "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/JupiterSearch.js",
@@ -17,16 +55,11 @@ for (var i = 0; i < files.length; i++) {
 
 eval(fullScript);
 
-// Testplugina eraldi ID, et see ei asendaks tavalist Jupiteri pluginat.
-// NB: paljast PLUGIN_ID omistamist ei tohi teha — eval()'iga laetud muutujad
-// ei leki Grayjay V8-s peaskripti ja see annab ReferenceErrori installimisel.
-var DRM_TEST_PLUGIN_ID = "95965a92-f79d-439e-8c06-d7d310ce918b";
-
 var originalGetContentDetails = source.getContentDetails;
 source.getContentDetails = function (url) {
   var contentId = null;
-  if (JUPITER_URL_REGEX.test(url)) {
-    contentId = url.replace(JUPITER_URL_REGEX, "$2").split("/").shift().split("?").shift();
+  if (DRM_TEST_URL_REGEX.test(url)) {
+    contentId = url.replace(DRM_TEST_URL_REGEX, "$2").split("/").shift().split("?").shift();
   }
   if (contentId !== "1610020172") {
     return originalGetContentDetails(url);
@@ -35,8 +68,8 @@ source.getContentDetails = function (url) {
     throw new ScriptException("Selles Grayjay versioonis puudub DashWidevineSource konstruktor");
   }
 
-  var apiUrl = SERVICES_URL + "/api/v2/vodContent/getContentPageData?contentId=" + contentId + "&rootId=3905&page=web";
-  var resp = http.GET(apiUrl, API_HEADERS, false);
+  var apiUrl = DRM_TEST_SERVICES_URL + "/api/v2/vodContent/getContentPageData?contentId=" + contentId + "&rootId=3905&page=web";
+  var resp = http.GET(apiUrl, DRM_TEST_API_HEADERS, false);
   if (!resp.isOk) throw new ScriptException("Video laadimine ebaõnnestus: " + resp.code);
 
   var data = JSON.parse(resp.body).data || {};
@@ -59,7 +92,7 @@ source.getContentDetails = function (url) {
   var root = data.rootContent || main;
   var seriesId = String(root.id || main.id);
   var seriesTitle = root.heading || main.heading || "ERR Jupiter";
-  var thumbUrl = extractErrPhoto(main) || extractErrPhoto(root);
+  var thumbUrl = drmTestExtractErrPhoto(main) || drmTestExtractErrPhoto(root);
 
   return new PlatformVideoDetails({
     id: new PlatformID("Jupiter", String(main.id), DRM_TEST_PLUGIN_ID),
@@ -68,7 +101,7 @@ source.getContentDetails = function (url) {
     author: new PlatformAuthorLink(
       new PlatformID("Jupiter", seriesId, DRM_TEST_PLUGIN_ID),
       seriesTitle,
-      BASE_URL + "/" + seriesId + "/" + (root.url || "saade"),
+      DRM_TEST_BASE_URL + "/" + seriesId + "/" + (root.url || "saade"),
       thumbUrl || "https://err.ee"
     ),
     uploadDate: main.publicStart || Math.floor(Date.now() / 1000),
@@ -76,7 +109,7 @@ source.getContentDetails = function (url) {
     viewCount: 0,
     url: url,
     isLive: false,
-    description: stripHtmlTags(main.lead || ""),
+    description: drmTestStripHtmlTags(main.lead || ""),
     video: new VideoSourceDescriptor([
       new DashWidevineSource({
         name: "DASH Widevine DRM test",
