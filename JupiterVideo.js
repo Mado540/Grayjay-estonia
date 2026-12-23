@@ -495,7 +495,9 @@ source.getContentDetails = function (url) {
   var src = media.src || {};
   var hlsUrl = src.hls || src.hls2 || src.hlsNew || "";
   var dashUrl = src.dashNew || src.dash || "";
+  var mp4Url = src.file || "";
   if (dashUrl.indexOf("//") === 0) dashUrl = "https:" + dashUrl;
+  if (mp4Url.indexOf("//") === 0) mp4Url = "https:" + mp4Url;
 
   // DRM-sisu (nt välismaa filmid) on ainult DASH Widevine kujul (/drm/ tee).
   // ERR-i litsentsiserver (Axinom) nõuab päist X-AxDRM-Message koos
@@ -504,11 +506,17 @@ source.getContentDetails = function (url) {
     && media.licenseServerUrl && media.licenseServerUrl.widevine
     && typeof DashWidevineSource !== "undefined";
 
-  if (!hlsUrl && !useWidevineDash) {
+  if (!hlsUrl && !mp4Url && !useWidevineDash) {
     throw new ScriptException("Mängitavat videovoogu ei leitud.");
   }
 
   if (hlsUrl.indexOf("//") === 0) hlsUrl = "https:" + hlsUrl;
+
+  // Grayjay Chromecast HLS-proksy kaotab fMP4 otsevoogudel EXT-X-MAP
+  // init-segmendi, seega kasutame mitte-DRM sisul ERR-i otsest MP4 faili
+  // (src.file). See mängib nii telefonis kui Chromecastis ilma proksy HLS-i
+  // vigadeta; kui MP4 puudub, jääb varuks HLS.
+  var useMp4Source = !useWidevineDash && !!mp4Url;
 
   var root = data.rootContent || main;
   var seriesId = String(root.id || main.id);
@@ -545,6 +553,25 @@ source.getContentDetails = function (url) {
         })(sub);
       }
     }
+  } else if (useMp4Source && media.subtitles) {
+    // MP4 otsevoog ei kanna HLS-manifesti subtiitreid; lisa ERR-i välised VTT-d.
+    for (var sj = 0; sj < media.subtitles.length; sj++) {
+      var subj = media.subtitles[sj];
+      if (!subj || !subj.src || subj.exported === 0) continue;
+      (function (capturedSub) {
+        subtitleSources.push({
+          name: capturedSub.name || capturedSub.srclang || "Subtiitrid",
+          url: capturedSub.src,
+          format: "text/vtt",
+          language: capturedSub.srclang ? String(capturedSub.srclang).toLowerCase() : "",
+          getSubtitles: function () {
+            var r = http.GET(capturedSub.src, API_HEADERS, false);
+            if (!r || !r.isOk) return "";
+            return r.body || "";
+          }
+        });
+      })(subj);
+    }
   }
 
   var videoSources;
@@ -576,6 +603,19 @@ source.getContentDetails = function (url) {
             }
           };
         }
+      })
+    ];
+  } else if (useMp4Source) {
+    videoSources = [
+      new VideoUrlSource({
+        name: "MP4",
+        url: mp4Url,
+        container: "video/mp4",
+        codec: "avc1",
+        width: 1280,
+        height: 720,
+        bitrate: 0,
+        duration: duration
       })
     ];
   } else {

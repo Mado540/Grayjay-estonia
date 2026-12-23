@@ -419,6 +419,17 @@ source.getContentDetails = function (url) {
     throw new ScriptException("Video voogu ei leitud.");
   }
 
+  // Grayjay Chromecast HLS-proksy lahendab suhtelised playlisti-URL-id
+  // algse URL-i vastu, kuid Duoplay manifest teeb 307 redirecti teisele
+  // hostile (ode*.euddn.net). Lahenda redirect siin, et cast saaks lõpliku
+  // playlisti URL-i.
+  try {
+    var manResp = http.GET(manifestUrl, HTML_HEADERS, false);
+    if (manResp && manResp.isOk && manResp.url) {
+      manifestUrl = manResp.url;
+    }
+  } catch (e) {}
+
   var cleanUrl = url.split("?")[0];
   var match = url.match(SHOW_URL_REGEX);
   var showId = match ? String(match[2]) : String(cleanUrl);

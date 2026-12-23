@@ -196,7 +196,9 @@ source.getContentDetails = function (url) {
             }
           };
         },
-        container: isMov ? "video/quicktime" : "video/mp4",
+        // Chromecast ei toeta video/quicktime'i; QuickTime MOV on täidetud
+        // sama H.264/AAC vooga nagu MP4, seega anname MIME-iks video/mp4.
+        container: "video/mp4",
         codec: "avc1",
         width: 1280,
         height: 720,
