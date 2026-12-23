@@ -430,6 +430,24 @@ source.getContentDetails = function (url) {
     }
   } catch (e) {}
 
+  // Chromecast ei mängi Duoplay eraldi raw-AAC audiorada ilma saatja
+  // hlsSegmentFormat=AAC päiseta (Grayjay ei saada seda). Kasuta
+  // remux-proksyt, mis teeb video+est-audio üheks muxitud TS HLS-iks.
+  try {
+    var remuxBase = (typeof globalThis !== "undefined" && globalThis.__DRONE_SERVER_URL)
+      ? String(globalThis.__DRONE_SERVER_URL).replace(/\/+$/, "")
+      : "";
+    if (remuxBase) {
+      var remuxResp = http.GET(remuxBase + "/remux/duo/prepare?url=" + encodeURIComponent(manifestUrl), {}, false);
+      if (remuxResp && remuxResp.isOk && remuxResp.body) {
+        var remuxJson = JSON.parse(remuxResp.body);
+        if (remuxJson && remuxJson.playlist) {
+          manifestUrl = remuxBase + remuxJson.playlist;
+        }
+      }
+    }
+  } catch (e) {}
+
   var cleanUrl = url.split("?")[0];
   var match = url.match(SHOW_URL_REGEX);
   var showId = match ? String(match[2]) : String(cleanUrl);

@@ -431,6 +431,24 @@ source.getContentDetails = function (url) {
     if (!liveInfo) throw new ScriptException("Tundmatu otsekanal: " + liveId);
 
     var realStreamUrl = resolveErrLiveStreamUrl(liveInfo.id, liveInfo.streamUrl);
+    var useRemuxLive = false;
+    try {
+      var liveRemuxBase = (typeof DRONE_SERVER_URL !== "undefined" && DRONE_SERVER_URL)
+        ? String(DRONE_SERVER_URL).replace(/\/+$/, "")
+        : ((typeof globalThis !== "undefined" && globalThis.__DRONE_SERVER_URL)
+          ? String(globalThis.__DRONE_SERVER_URL).replace(/\/+$/, "")
+          : "");
+      if (liveRemuxBase) {
+        var livePrep = http.GET(liveRemuxBase + "/remux/live/" + String(liveInfo.id).toLowerCase() + "/prepare", {}, false);
+        if (livePrep && livePrep.isOk && livePrep.body) {
+          var livePrepJson = JSON.parse(livePrep.body);
+          if (livePrepJson && livePrepJson.playlist) {
+            realStreamUrl = liveRemuxBase + livePrepJson.playlist;
+            useRemuxLive = true;
+          }
+        }
+      }
+    } catch (e) {}
     var sched = getLiveScheduleInfo(liveInfo.id);
     var videoTitle = (sched && sched.currentShow)
       ? liveInfo.name + " | Hetkel eetris: " + sched.currentShow
@@ -464,22 +482,28 @@ source.getContentDetails = function (url) {
       isLive: true,
       description: videoDesc,
       video: new VideoSourceDescriptor([
-        new HLSSource({
-          name: "OTSE HLS",
-          url: realStreamUrl,
-          duration: 0,
-          // Grayjay HLSSource ei rakenda vana "headers" välja (JSHLSManifestSource
-          // loeb ainult requestModifier'it). Kasutame requestModifier'i, et
-          // ExoPlayer saadaks ERR-i voolule samad päised nagu brauser.
-          requestModifier: {
-            headers: {
-              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-              "Referer": "https://jupiter.err.ee/",
-              "Origin": "https://jupiter.err.ee"
-            },
-            options: { applyOtherHeaders: true }
-          }
-        })
+        useRemuxLive
+          ? new HLSSource({
+              name: "OTSE HLS",
+              url: realStreamUrl,
+              duration: 0
+            })
+          : new HLSSource({
+              name: "OTSE HLS",
+              url: realStreamUrl,
+              duration: 0,
+              // Grayjay HLSSource ei rakenda vana "headers" välja (JSHLSManifestSource
+              // loeb ainult requestModifier'it). Kasutame requestModifier'i, et
+              // ExoPlayer saadaks ERR-i voolule samad päised nagu brauser.
+              requestModifier: {
+                headers: {
+                  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                  "Referer": "https://jupiter.err.ee/",
+                  "Origin": "https://jupiter.err.ee"
+                },
+                options: { applyOtherHeaders: true }
+              }
+            })
       ])
     });
   }

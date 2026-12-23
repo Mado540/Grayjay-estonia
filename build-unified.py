@@ -43,7 +43,8 @@ try {
   var _dsResp = http.GET("https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/DroneScript.js", {}, false);
   var _dsMatch = _dsResp && _dsResp.body ? String(_dsResp.body).match(/var DRONE_SERVER_URL = "([^"]+)"/) : null;
   if (_dsMatch && _dsMatch[1]) DRONE_SERVER_URL = _dsMatch[1];
-} catch (e) {}'''
+} catch (e) {}
+if (typeof globalThis !== "undefined") { globalThis.__DRONE_SERVER_URL = DRONE_SERVER_URL; }'''
 
 jupiter_drone, replacements = re.subn(
     r'var DRONE_SERVER_URL = ".*?";',

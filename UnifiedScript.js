@@ -617,6 +617,24 @@ source.getContentDetails = function (url) {
     if (!liveInfo) throw new ScriptException("Tundmatu otsekanal: " + liveId);
 
     var realStreamUrl = resolveErrLiveStreamUrl(liveInfo.id, liveInfo.streamUrl);
+    var useRemuxLive = false;
+    try {
+      var liveRemuxBase = (typeof DRONE_SERVER_URL !== "undefined" && DRONE_SERVER_URL)
+        ? String(DRONE_SERVER_URL).replace(/\/+$/, "")
+        : ((typeof globalThis !== "undefined" && globalThis.__DRONE_SERVER_URL)
+          ? String(globalThis.__DRONE_SERVER_URL).replace(/\/+$/, "")
+          : "");
+      if (liveRemuxBase) {
+        var livePrep = http.GET(liveRemuxBase + "/remux/live/" + String(liveInfo.id).toLowerCase() + "/prepare", {}, false);
+        if (livePrep && livePrep.isOk && livePrep.body) {
+          var livePrepJson = JSON.parse(livePrep.body);
+          if (livePrepJson && livePrepJson.playlist) {
+            realStreamUrl = liveRemuxBase + livePrepJson.playlist;
+            useRemuxLive = true;
+          }
+        }
+      }
+    } catch (e) {}
     var sched = getLiveScheduleInfo(liveInfo.id);
     var videoTitle = (sched && sched.currentShow)
       ? liveInfo.name + " | Hetkel eetris: " + sched.currentShow
@@ -650,22 +668,28 @@ source.getContentDetails = function (url) {
       isLive: true,
       description: videoDesc,
       video: new VideoSourceDescriptor([
-        new HLSSource({
-          name: "OTSE HLS",
-          url: realStreamUrl,
-          duration: 0,
-          // Grayjay HLSSource ei rakenda vana "headers" välja (JSHLSManifestSource
-          // loeb ainult requestModifier'it). Kasutame requestModifier'i, et
-          // ExoPlayer saadaks ERR-i voolule samad päised nagu brauser.
-          requestModifier: {
-            headers: {
-              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-              "Referer": "https://jupiter.err.ee/",
-              "Origin": "https://jupiter.err.ee"
-            },
-            options: { applyOtherHeaders: true }
-          }
-        })
+        useRemuxLive
+          ? new HLSSource({
+              name: "OTSE HLS",
+              url: realStreamUrl,
+              duration: 0
+            })
+          : new HLSSource({
+              name: "OTSE HLS",
+              url: realStreamUrl,
+              duration: 0,
+              // Grayjay HLSSource ei rakenda vana "headers" välja (JSHLSManifestSource
+              // loeb ainult requestModifier'it). Kasutame requestModifier'i, et
+              // ExoPlayer saadaks ERR-i voolule samad päised nagu brauser.
+              requestModifier: {
+                headers: {
+                  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                  "Referer": "https://jupiter.err.ee/",
+                  "Origin": "https://jupiter.err.ee"
+                },
+                options: { applyOtherHeaders: true }
+              }
+            })
       ])
     });
   }
@@ -860,6 +884,7 @@ try {
   var _dsMatch = _dsResp && _dsResp.body ? String(_dsResp.body).match(/var DRONE_SERVER_URL = "([^"]+)"/) : null;
   if (_dsMatch && _dsMatch[1]) DRONE_SERVER_URL = _dsMatch[1];
 } catch (e) {}
+if (typeof globalThis !== "undefined") { globalThis.__DRONE_SERVER_URL = DRONE_SERVER_URL; }
 var DRONE_MEM_KEY = "";
 
 PLUGIN_ID = "5e353067-61ea-4bc3-99a5-870cef799677";
@@ -1538,6 +1563,24 @@ source.getContentDetails = function (url) {
     var manResp = http.GET(manifestUrl, HTML_HEADERS, false);
     if (manResp && manResp.isOk && manResp.url) {
       manifestUrl = manResp.url;
+    }
+  } catch (e) {}
+
+  // Chromecast ei mängi Duoplay eraldi raw-AAC audiorada ilma saatja
+  // hlsSegmentFormat=AAC päiseta (Grayjay ei saada seda). Kasuta
+  // remux-proksyt, mis teeb video+est-audio üheks muxitud TS HLS-iks.
+  try {
+    var remuxBase = (typeof globalThis !== "undefined" && globalThis.__DRONE_SERVER_URL)
+      ? String(globalThis.__DRONE_SERVER_URL).replace(/\/+$/, "")
+      : "";
+    if (remuxBase) {
+      var remuxResp = http.GET(remuxBase + "/remux/duo/prepare?url=" + encodeURIComponent(manifestUrl), {}, false);
+      if (remuxResp && remuxResp.isOk && remuxResp.body) {
+        var remuxJson = JSON.parse(remuxResp.body);
+        if (remuxJson && remuxJson.playlist) {
+          manifestUrl = remuxBase + remuxJson.playlist;
+        }
+      }
     }
   } catch (e) {}
 
