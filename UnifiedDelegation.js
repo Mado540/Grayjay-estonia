@@ -10,19 +10,22 @@ function callSubPagerNext(pager) {
   try { return pager.nextPage(); } catch (e) { return emptyPager(); }
 }
 
-function makeMergedPager(pagerA, pagerB, mode, query, pageA, pageB) {
-  var results = pagerResults(pagerA).concat(pagerResults(pagerB));
-  var hasMore = !!((pagerA && pagerA.hasMore) || (pagerB && pagerB.hasMore));
+function makeMergedPager(pagerA, pagerB, pagerC, mode, query, pageA, pageB, pageC) {
+  var results = pagerResults(pagerA).concat(pagerResults(pagerB)).concat(pagerResults(pagerC));
+  var hasMore = !!((pagerA && pagerA.hasMore) || (pagerB && pagerB.hasMore) || (pagerC && pagerC.hasMore));
   var merged = new VideoPager(results, hasMore, {});
   merged.nextPage = function () {
     var nextA = emptyPager();
     var nextB = emptyPager();
+    var nextC = emptyPager();
     var npA = pageA;
     var npB = pageB;
+    var npC = pageC;
+    var q = mode === "home" ? "" : query;
     if (pagerA && pagerA.hasMore) {
       npA = pageA + 1;
       if (subA._jupCreateSearchPager) {
-        nextA = subA._jupCreateSearchPager(mode === "home" ? "" : query, npA);
+        nextA = subA._jupCreateSearchPager(q, npA);
       } else {
         nextA = callSubPagerNext(pagerA);
       }
@@ -30,12 +33,20 @@ function makeMergedPager(pagerA, pagerB, mode, query, pageA, pageB) {
     if (pagerB && pagerB.hasMore) {
       npB = pageB + 1;
       if (subB._duoCreateTiguPager) {
-        nextB = subB._duoCreateTiguPager(mode === "home" ? "" : query, npB);
+        nextB = subB._duoCreateTiguPager(q, npB);
       } else {
         nextB = callSubPagerNext(pagerB);
       }
     }
-    return makeMergedPager(nextA, nextB, mode, query, npA, npB);
+    if (pagerC && pagerC.hasMore) {
+      npC = pageC + 1;
+      if (subC._go3CreateSearchPager) {
+        nextC = subC._go3CreateSearchPager(q, npC);
+      } else {
+        nextC = callSubPagerNext(pagerC);
+      }
+    }
+    return makeMergedPager(nextA, nextB, nextC, mode, query, npA, npB, npC);
   };
   return merged;
 }
@@ -51,6 +62,7 @@ function subIsContentDetailsUrl(sub, url) {
 source.enable = function (conf, settings, savedState) {
   try { if (subA.enable) subA.enable(conf, settings, savedState); } catch (e) {}
   try { if (subB.enable) subB.enable(conf, settings, savedState); } catch (e) {}
+  try { if (subC.enable) subC.enable(conf, settings, savedState); } catch (e) {}
 };
 
 source.saveState = function () {
@@ -73,29 +85,37 @@ source.searchSuggestions = function (query) {
 source.getHome = function () {
   var pagerA = emptyPager();
   var pagerB = emptyPager();
+  var pagerC = emptyPager();
   try { if (subA.getHome) pagerA = subA.getHome(); } catch (e) {}
   try { if (subB.getHome) pagerB = subB.getHome(); } catch (e) {}
-  return makeMergedPager(pagerA, pagerB, "home", "", 1, 1);
+  try { if (subC.getHome) pagerC = subC.getHome(); } catch (e) {}
+  return makeMergedPager(pagerA, pagerB, pagerC, "home", "", 1, 1, 1);
 };
 
 source.search = function (query, type, order, filters) {
   var pagerA = emptyPager();
   var pagerB = emptyPager();
+  var pagerC = emptyPager();
   try { if (subA.search) pagerA = subA.search(query, type, order, filters); } catch (e) {}
   try { if (subB.search) pagerB = subB.search(query, type, order, filters); } catch (e) {}
-  return makeMergedPager(pagerA, pagerB, "search", query, 1, 1);
+  try { if (subC.search) pagerC = subC.search(query, type, order, filters); } catch (e) {}
+  return makeMergedPager(pagerA, pagerB, pagerC, "search", query, 1, 1, 1);
 };
 
 source.isChannelUrl = function (url) {
-  return subIsChannelUrl(subB, url) || subIsChannelUrl(subA, url);
+  return subIsChannelUrl(subC, url) || subIsChannelUrl(subB, url) || subIsChannelUrl(subA, url);
 };
 
 source.getChannel = function (url) {
+  if (subIsChannelUrl(subC, url) && subC.getChannel) return subC.getChannel(url);
   if (subIsChannelUrl(subB, url) && subB.getChannel) return subB.getChannel(url);
   return subA.getChannel(url);
 };
 
 source.getChannelContents = function (url, type, order, filters) {
+  if (subIsChannelUrl(subC, url) && subC.getChannelContents) {
+    return subC.getChannelContents(url, type, order, filters);
+  }
   if (subIsChannelUrl(subB, url) && subB.getChannelContents) {
     return subB.getChannelContents(url, type, order, filters);
   }
@@ -103,10 +123,11 @@ source.getChannelContents = function (url, type, order, filters) {
 };
 
 source.isContentDetailsUrl = function (url) {
-  return subIsContentDetailsUrl(subB, url) || subIsContentDetailsUrl(subA, url);
+  return subIsContentDetailsUrl(subC, url) || subIsContentDetailsUrl(subB, url) || subIsContentDetailsUrl(subA, url);
 };
 
 source.getContentDetails = function (url) {
+  if (subIsContentDetailsUrl(subC, url)) return subC.getContentDetails(url);
   if (subIsContentDetailsUrl(subB, url)) return subB.getContentDetails(url);
   return subA.getContentDetails(url);
 };

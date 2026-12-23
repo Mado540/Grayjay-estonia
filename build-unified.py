@@ -6,6 +6,8 @@ Sources:
       -> wrapped in createJupiterDroneSource(source)
   DuoplayScript.js
       -> wrapped in createDuoplaySource(source)
+  Go3Script.js
+      -> wrapped in createGo3Source(source)
   UnifiedDelegation.js
       -> top-level unified source delegation (merged home/search, dispatch)
 
@@ -56,10 +58,11 @@ if replacements != 1:
     sys.exit("ERROR: DRONE_SERVER_URL declaration not found in DroneAdditions.js")
 
 duoplay = read("DuoplayScript.js")
+go3 = read("Go3Script.js")
 delegation = read("UnifiedDelegation.js")
 
 header = """// ÜHTNE ALLIKAS (koostatud fail, genereeritud build-unified.py-ga):
-// ERR Jupiter + droonivideod ja Duoplay ühes Grayjay plugina skriptis.
+// ERR Jupiter + droonivideod, Duoplay ja Go3 ühes Grayjay plugina skriptis.
 // Ära muuda seda faili käsitsi — muuda allikafaile ja käivita build-unified.py,
 // siis allkirjasta uuesti (sama võtmega mis Duoplay) ja tõsta UnifiedConfig versiooni.
 """
@@ -70,7 +73,9 @@ out = (
     + jupiter_drone
     + "\n}\n\nfunction createDuoplaySource(source) {\n"
     + duoplay
-    + "\n}\n\nvar subA = {};\ncreateJupiterDroneSource(subA);\nvar subB = {};\ncreateDuoplaySource(subB);\n\n"
+    + "\n}\n\nfunction createGo3Source(source) {\n"
+    + go3
+    + "\n}\n\nvar subA = {};\ncreateJupiterDroneSource(subA);\nvar subB = {};\ncreateDuoplaySource(subB);\nvar subC = {};\ncreateGo3Source(subC);\n\n"
     + delegation
 )
 

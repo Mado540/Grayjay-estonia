@@ -1,15 +1,15 @@
 {
-  "name": "ERR + Duoplay + Droon",
-  "description": "ERR Jupiter, Duoplay ja droonivideod ühes allikas",
+  "name": "ERR + Duoplay + Droon + Go3",
+  "description": "ERR Jupiter, Duoplay, droonivideod ja Go3 (Go3 Go otse-TV + VOD) ühes allikas",
   "author": "Custom",
   "authorUrl": "https://jupiter.err.ee",
   "sourceUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedConfig.json",
   "repositoryUrl": "https://github.com/Mado540/Grayjay-estonia/",
   "scriptUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedScript.js",
-  "version": 15,
+  "version": 16,
   "iconUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedIcon.png",
   "id": "5e353067-61ea-4bc3-99a5-870cef799677",
-  "scriptSignature": "myL414h3oGF5YdRrlUNolSD9jWxppYrqIg3qP/WjAaSCGToFnkkyAAIL94K6QroRRixKCY7ysvBD/hJN0v3GjWAz9mJZ3rCyDhrhuL29BAtWeEB6Sr9X+bCpmOnk+TJuOhJlZxfiyg8UhsVmpnOt2uA2va5lAeIK/bYpHz6RpE/2iJUKaP7WI5yUH7xgXxbxwewXoAjlv0b7CBDtkVCbxpV/S5iwFdcfEOLhCXLUsavrVxWQg9BSOc8PNrAsmwJifDM8TDFY7Qe4Ss2DN/wHrF2Hn321m8M/c2MDBdJwfs36QRexXkPnLL9AFb4KK9lGvHEfT6uSxzblqHbHH8i7+g==",
+  "scriptSignature": "DDY0vCnFnXqpLwOHQmPda8GwektWJtKgwu7+GzcXEOC5xZaxpYK+gleDi0GdGXky921OhcR95ft3Iz59rYoiAIgRhsnH4qtY1O+VNbkLVWyPrNKUgWU/N8nD8ltMbV1i2paZEQFXke8rie0eRGj/YqbBS4niYYoKiJSmUpvl4hRLsqd5Erx/NiyYQWKc9mPvJB1DxBsiR9goNbz4sBsRsaBIA30+d1xuleL1HBftjf1Cw58bc0BJh0fE7cD/SEwgkjyxtKHKc7HmLxL2M3NJ4L9oeUpMxGcC+aq+yTZ5EIXAXVtJqot4+KGTGUKNaLJlZ8JTE4bH/T/1IDp6dW1Atw==",
   "scriptPublicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo2LKVJv9iLb1lU1x4QA3jPVLRkZDeJN7RrIXmqPWv905GUpChbRLRBl7hzc2Fcx0CW0Q4GBNNuxMEQVmN6nD6VVx2npY7YLiIqkxakrZuL7NZTLX2Fn8C29Zdt1cSRiOk43V/qQzvZPQeoGEEGg8wP/KK6qAXI22V7qsSd4egKV8Z+mJaAH9eBjJrIATM35xqLcWibxeIuPxZnhcvdIBMq3EWf5q/BUSffGftMwM2jz9B8vTx35I1QAEpqcW8i9jog2wgNRFbUreeD4qsl1sjGU0xXmqbKHZdWZP1WgtjeOFqvxdjWkRdXC7L7Uemn9qthX//88leq/Qe+hqhhOQcQIDAQAB",
   "packages": [
     "Http",
@@ -26,6 +26,22 @@
     "drm-widevine-licensing.axprod.net",
     "raw.githubusercontent.com",
     ".trycloudflare.com",
-    ".euddn.net"
-  ]
+    ".euddn.net",
+    "go3.ee",
+    ".go3.ee",
+    "go3.tv",
+    ".go3.tv",
+    "broadpeak.io",
+    ".broadpeak.io",
+    "tvplayhome.lt",
+    ".tvplayhome.lt"
+  ],
+  "authentication": {
+    "loginUrl": "https://go3.ee/",
+    "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36",
+    "cookiesToFind": [
+      "refresh_token"
+    ],
+    "cookiesExclOthers": false
+  }
 }
