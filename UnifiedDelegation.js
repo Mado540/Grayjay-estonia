@@ -11,7 +11,11 @@ function callSubPagerNext(pager) {
 }
 
 function makeMergedPager(pagerA, pagerB, pagerC, mode, query, pageA, pageB, pageC) {
-  var results = pagerResults(pagerA).concat(pagerResults(pagerB)).concat(pagerResults(pagerC));
+  // Avalehel näita Go3 kanaleid ja sisu esimesena (muidu jäävad need
+  // ERR/Duoplay pika nimekirja lõppu ja ei paista silma).
+  var results = mode === "home"
+    ? pagerResults(pagerC).concat(pagerResults(pagerA)).concat(pagerResults(pagerB))
+    : pagerResults(pagerA).concat(pagerResults(pagerB)).concat(pagerResults(pagerC));
   var hasMore = !!((pagerA && pagerA.hasMore) || (pagerB && pagerB.hasMore) || (pagerC && pagerC.hasMore));
   var merged = new VideoPager(results, hasMore, {});
   merged.nextPage = function () {

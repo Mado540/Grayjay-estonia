@@ -2017,8 +2017,8 @@ function go3RequestJson(path, useAuth) {
   } catch (e) {
     return { ok: false, code: 0, json: null, error: String(e) };
   }
-  if (!resp) return { ok: false, code: 0, json: null };
-  if (!resp.isOk) return { ok: false, code: resp.code, json: null };
+  if (!resp) return { ok: false, code: 0, json: null, body: "" };
+  if (!resp.isOk) return { ok: false, code: resp.code, json: null, body: resp.body || "" };
   try {
     return { ok: true, code: resp.code, json: JSON.parse(resp.body || "null"), body: resp.body || "" };
   } catch (e) {
@@ -2115,7 +2115,7 @@ function go3MakeVideo(item, opts) {
       authorUrl,
       GO3_BASE + "/"
     ),
-    uploadDate: go3Date(item.since || item.createdAt || item.modifiedAt),
+    uploadDate: isLive ? Math.floor(Date.now() / 1000) : go3Date(item.since || item.createdAt || item.modifiedAt),
     duration: Number(item.duration || 0) || 0,
     viewCount: 0,
     url: url,
@@ -2353,7 +2353,16 @@ function go3LoadStream(productId, videoType) {
   var cfgRes = go3RequestJson(cfgPath, true);
   if (!cfgRes.ok || !cfgRes.json) {
     if (cfgRes.code === 403) {
-      throw new ScriptException("See sisu ei kuulu Go3 Go paketti või Go3 sessioon on aegunud (HTTP 403).");
+      var errCode = "";
+      try {
+        var errJson = JSON.parse(cfgRes.body || "{}");
+        errCode = errJson.code || errJson.id || "";
+      } catch (e) {}
+      if (errCode && errCode !== "ITEM_NOT_PAID") {
+        throw new ScriptException("Go3 sessioon ei ole kehtiv või puudub juurdepääs (HTTP 403 " + errCode + "). Logi allikas uuesti sisse.");
+      }
+      throw new ScriptException("See sisu ei kuulu Go3 Go paketti või Go3 sessioon on aegunud (HTTP 403" +
+        (errCode ? " " + errCode : "") + ").");
     }
     throw new ScriptException("Go3 voo konfiguratsioon ebaõnnestus (HTTP " + cfgRes.code + ").");
   }
@@ -2501,7 +2510,11 @@ function callSubPagerNext(pager) {
 }
 
 function makeMergedPager(pagerA, pagerB, pagerC, mode, query, pageA, pageB, pageC) {
-  var results = pagerResults(pagerA).concat(pagerResults(pagerB)).concat(pagerResults(pagerC));
+  // Avalehel näita Go3 kanaleid ja sisu esimesena (muidu jäävad need
+  // ERR/Duoplay pika nimekirja lõppu ja ei paista silma).
+  var results = mode === "home"
+    ? pagerResults(pagerC).concat(pagerResults(pagerA)).concat(pagerResults(pagerB))
+    : pagerResults(pagerA).concat(pagerResults(pagerB)).concat(pagerResults(pagerC));
   var hasMore = !!((pagerA && pagerA.hasMore) || (pagerB && pagerB.hasMore) || (pagerC && pagerC.hasMore));
   var merged = new VideoPager(results, hasMore, {});
   merged.nextPage = function () {
