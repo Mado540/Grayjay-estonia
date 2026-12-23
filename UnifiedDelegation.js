@@ -11,11 +11,21 @@ function callSubPagerNext(pager) {
 }
 
 function makeMergedPager(pagerA, pagerB, pagerC, mode, query, pageA, pageB, pageC) {
-  // Avalehel näita Go3 kanaleid ja sisu esimesena (muidu jäävad need
-  // ERR/Duoplay pika nimekirja lõppu ja ei paista silma).
-  var results = mode === "home"
-    ? pagerResults(pagerC).concat(pagerResults(pagerA)).concat(pagerResults(pagerB))
-    : pagerResults(pagerA).concat(pagerResults(pagerB)).concat(pagerResults(pagerC));
+  // Avalehel näita kõiki otsekanaleid (Go3 + ERR) kõige üleval ja alles
+  // siis ülejäänud VOD/sisulist (Go3 oma esimesena).
+  var results;
+  if (mode === "home") {
+    var all = pagerResults(pagerC).concat(pagerResults(pagerA)).concat(pagerResults(pagerB));
+    var live = [];
+    var other = [];
+    for (var li = 0; li < all.length; li++) {
+      if (all[li] && all[li].isLive) live.push(all[li]);
+      else other.push(all[li]);
+    }
+    results = live.concat(other);
+  } else {
+    results = pagerResults(pagerA).concat(pagerResults(pagerB)).concat(pagerResults(pagerC));
+  }
   var hasMore = !!((pagerA && pagerA.hasMore) || (pagerB && pagerB.hasMore) || (pagerC && pagerC.hasMore));
   var merged = new VideoPager(results, hasMore, {});
   merged.nextPage = function () {

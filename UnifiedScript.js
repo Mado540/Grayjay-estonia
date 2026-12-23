@@ -2102,7 +2102,7 @@ function go3MakeVideo(item, opts) {
   var id = String(item.id);
   var url = opts.url || go3ItemUrl(item);
   var title = opts.title || item.title || item.fullTitle || item.name || ("Go3 " + id);
-  var thumb = go3PickImage(item);
+  var thumb = opts.thumbnail || go3PickImage(item);
   var authorName = opts.authorName || "Go3";
   var authorUrl = opts.authorUrl || GO3_BASE + "/";
   var isLive = opts.isLive || type === "LIVE";
@@ -2124,35 +2124,124 @@ function go3MakeVideo(item, opts) {
   });
 }
 
-// --- OTSEKANALID (Go3 Go = freemium kanalid) ---
+// --- OTSEKANALID (Go3 Go = freemium kanalid) + EPG ---
+function go3Pad2(n) {
+  n = String(n);
+  return n.length < 2 ? "0" + n : n;
+}
+
+function go3LocalTime(iso) {
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return go3Pad2(d.getHours()) + ":" + go3Pad2(d.getMinutes());
+}
+
+function go3FormatLocalApiTime(d) {
+  var y = d.getFullYear();
+  var mo = go3Pad2(d.getMonth() + 1);
+  var da = go3Pad2(d.getDate());
+  var hh = go3Pad2(d.getHours());
+  var mm = go3Pad2(d.getMinutes());
+  var off = -d.getTimezoneOffset();
+  var sign = off >= 0 ? "+" : "-";
+  var a = Math.abs(off);
+  return y + "-" + mo + "-" + da + "T" + hh + ":" + mm + sign + go3Pad2(Math.floor(a / 60)) + go3Pad2(a % 60);
+}
+
+function go3FetchProgrammes(ids) {
+  var map = {};
+  if (!ids || !ids.length) return map;
+  var now = Date.now();
+  var since = new Date(now - 2 * 3600 * 1000);
+  var till = new Date(now + 4 * 3600 * 1000);
+  var qs = "";
+  for (var i = 0; i < ids.length; i++) {
+    qs += (qs ? "&" : "") + "liveId[]=" + encodeURIComponent(String(ids[i]));
+  }
+  var path = "/api/products/lives/programmes?" + qs +
+    "&since=" + encodeURIComponent(go3FormatLocalApiTime(since)) +
+    "&till=" + encodeURIComponent(go3FormatLocalApiTime(till)) +
+    "&platform=BROWSER&lang=ET&tenant=OM_EE";
+  var res = go3RequestJson(path, false);
+  if (!res.ok || !res.json || !res.json.length) return map;
+  for (var j = 0; j < res.json.length; j++) {
+    var p = res.json[j];
+    if (!p) continue;
+    var cid = (p.live && p.live.id) ? String(p.live.id) : "";
+    if (!cid) continue;
+    if (!map[cid]) map[cid] = [];
+    map[cid].push(p);
+  }
+  for (var k in map) {
+    if (!map.hasOwnProperty(k)) continue;
+    map[k].sort(function (a, b) {
+      return Date.parse(a.since || 0) - Date.parse(b.since || 0);
+    });
+  }
+  return map;
+}
+
+function go3CurrentProgramme(list, nowMs) {
+  if (!list || !list.length) return null;
+  if (!nowMs) nowMs = Date.now();
+  for (var i = 0; i < list.length; i++) {
+    var s = Date.parse(list[i].since || "");
+    var e = Date.parse(list[i].till || "");
+    if (!isNaN(s) && !isNaN(e) && s <= nowMs && nowMs < e) return list[i];
+  }
+  return null;
+}
+
+function go3NextProgrammes(list, nowMs, max) {
+  if (!list || !list.length) return [];
+  if (!nowMs) nowMs = Date.now();
+  var out = [];
+  for (var i = 0; i < list.length && out.length < (max || 3); i++) {
+    var s = Date.parse(list[i].since || "");
+    if (!isNaN(s) && s > nowMs) out.push(list[i]);
+  }
+  return out;
+}
+
 function go3FetchLiveChannels() {
   var res = go3RequestJson("/api/products/lives?platform=BROWSER&lang=ET&tenant=OM_EE", false);
   if (!res.ok || !res.json || !res.json.length) return [];
-  var list = [];
+  var raw = [];
+  var ids = [];
   for (var i = 0; i < res.json.length; i++) {
     var ch = res.json[i];
     if (!ch || !ch.id || ch.active === false) continue;
     if (!ch.freemium) continue;
-    list.push({
-      rank: Number(ch.rank || 9999),
-      order: i,
-      video: go3MakeVideo({
-        id: ch.id,
-        type: "LIVE",
-        title: ch.title || ("Kanal " + ch.id),
-        slug: ch.slug || ("live-" + ch.id),
-        images: ch.images,
-        artworks: ch.artworks,
-        since: ch.since
-      }, { isLive: true })
-    });
+    raw.push({ ch: ch, order: i });
+    ids.push(ch.id);
+  }
+  var epg = go3FetchProgrammes(ids);
+  var nowMs = Date.now();
+  var list = [];
+  for (var j = 0; j < raw.length; j++) {
+    var c = raw[j].ch;
+    var progs = epg[String(c.id)] || [];
+    var cur = go3CurrentProgramme(progs, nowMs);
+    var title = c.title || ("Kanal " + c.id);
+    if (cur && cur.title) title += " — " + cur.title;
+    var thumb = (cur && go3PickImage(cur)) || go3PickImage(c);
+    var video = go3MakeVideo({
+      id: c.id,
+      type: "LIVE",
+      title: title,
+      slug: c.slug || ("live-" + c.id),
+      images: c.images,
+      artworks: c.artworks,
+      since: c.since
+    }, { isLive: true, title: title, thumbnail: thumb });
+    list.push({ rank: Number(c.rank || 9999), order: raw[j].order, video: video });
   }
   list.sort(function (a, b) {
     if (a.rank !== b.rank) return a.rank - b.rank;
     return a.order - b.order;
   });
   var out = [];
-  for (var j = 0; j < list.length; j++) out.push(list[j].video);
+  for (var k = 0; k < list.length; k++) out.push(list[k].video);
   return out;
 }
 
@@ -2193,9 +2282,6 @@ source.getHome = function () {
   var results = [];
   try {
     results = results.concat(go3FetchLiveChannels());
-  } catch (e) {}
-  try {
-    results = results.concat(go3FetchRecentFree(24));
   } catch (e) {}
   return new VideoPager(results, false, {}, function () {
     return new VideoPager([], false, {});
@@ -2399,9 +2485,33 @@ function go3LiveDetails(info, url) {
   var detailRes = go3RequestJson("/api/products/lives/" + info.id + "?platform=BROWSER&lang=ET&tenant=OM_EE", true);
   var detail = (detailRes.ok && detailRes.json) ? detailRes.json : {};
   var stream = go3LoadStream(info.id, "LIVE");
-  var title = detail.title || info.slug || "Go3 otse";
-  var thumb = go3PickImage(detail) || "";
-  var description = go3StripHtml(detail.description || detail.lead || "") || "Go3 otsekanal.";
+  var epg = {};
+  try {
+    epg = go3FetchProgrammes([info.id]);
+  } catch (e) {}
+  var progs = epg[String(info.id)] || [];
+  var nowMs = Date.now();
+  var cur = go3CurrentProgramme(progs, nowMs);
+  var nextList = go3NextProgrammes(progs, nowMs, 3);
+  var baseTitle = detail.title || info.slug || "Go3 otse";
+  var title = baseTitle + (cur && cur.title ? " — " + cur.title : "");
+  var thumb = (cur && go3PickImage(cur)) || go3PickImage(detail) || "";
+  var descParts = [];
+  if (cur && cur.title) {
+    descParts.push("Hetkel eetris: " + cur.title +
+      (cur.since && cur.till ? " (" + go3LocalTime(cur.since) + "–" + go3LocalTime(cur.till) + ")" : ""));
+    var curDesc = go3StripHtml(cur.description || cur.lead || "");
+    if (curDesc) descParts.push(curDesc);
+  }
+  if (nextList.length) {
+    var rows = [];
+    for (var i = 0; i < nextList.length; i++) {
+      rows.push(go3LocalTime(nextList[i].since) + " — " + (nextList[i].title || ""));
+    }
+    descParts.push("Järgmised saated:\n" + rows.join("\n"));
+  }
+  var description = descParts.join("\n\n") ||
+    go3StripHtml(detail.description || detail.lead || "") || "Go3 otsekanal.";
   var widevine = go3BuildWidevineSource(stream.dashUrl, stream.licenseUrl, 0);
   return new PlatformVideoDetails({
     id: new PlatformID("Go3", "live_" + info.id, GO3_PLUGIN_ID),
@@ -2521,11 +2631,21 @@ function callSubPagerNext(pager) {
 }
 
 function makeMergedPager(pagerA, pagerB, pagerC, mode, query, pageA, pageB, pageC) {
-  // Avalehel näita Go3 kanaleid ja sisu esimesena (muidu jäävad need
-  // ERR/Duoplay pika nimekirja lõppu ja ei paista silma).
-  var results = mode === "home"
-    ? pagerResults(pagerC).concat(pagerResults(pagerA)).concat(pagerResults(pagerB))
-    : pagerResults(pagerA).concat(pagerResults(pagerB)).concat(pagerResults(pagerC));
+  // Avalehel näita kõiki otsekanaleid (Go3 + ERR) kõige üleval ja alles
+  // siis ülejäänud VOD/sisulist (Go3 oma esimesena).
+  var results;
+  if (mode === "home") {
+    var all = pagerResults(pagerC).concat(pagerResults(pagerA)).concat(pagerResults(pagerB));
+    var live = [];
+    var other = [];
+    for (var li = 0; li < all.length; li++) {
+      if (all[li] && all[li].isLive) live.push(all[li]);
+      else other.push(all[li]);
+    }
+    results = live.concat(other);
+  } else {
+    results = pagerResults(pagerA).concat(pagerResults(pagerB)).concat(pagerResults(pagerC));
+  }
   var hasMore = !!((pagerA && pagerA.hasMore) || (pagerB && pagerB.hasMore) || (pagerC && pagerC.hasMore));
   var merged = new VideoPager(results, hasMore, {});
   merged.nextPage = function () {
