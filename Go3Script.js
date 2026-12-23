@@ -12,7 +12,8 @@ var GO3_API_HEADERS = {
   "Accept": "application/json, text/plain, */*",
   "Referer": "https://go3.ee/",
   "Origin": "https://go3.ee",
-  "API-DeviceUid": "5225fbbe69fb5d323004a33c85c23db4",
+  // API-DeviceUid lisab Grayjay autentimine (authentication.domainHeadersToFind),
+  // et see vastaks selle login-sessiooni uid küpsisele.
   "API-AppVersion": "d3dc66c"
 };
 

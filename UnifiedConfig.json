@@ -6,10 +6,10 @@
   "sourceUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedConfig.json",
   "repositoryUrl": "https://github.com/Mado540/Grayjay-estonia/",
   "scriptUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedScript.js",
-  "version": 18,
+  "version": 19,
   "iconUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedIcon.png",
   "id": "5e353067-61ea-4bc3-99a5-870cef799677",
-  "scriptSignature": "Q7lIZQxiKx0F6MWBaiqfwa3AkxBm7GUU0ZWBORs10v5FI5hBhLYRbVJkYYRfqhv9cqivqP67wPASeKXkhy8KjB8+3n+ZUF2dIO4adbEco4GL0lu1IZieCgP9f1devQbXCVxu1IvbyfQnIfh020NXOSAGrpwt5+oeMjz0EhfQV+dmVLUPvf8rRhOnEgds/1xRgoloU1o+LheIenXZNTQs37hxeQAv6mPu8BOMCFPiqNnJE1F3wqJGiYxrSHrHn3ReJqlYVwgXpJtQn63wtapKE6h58BdNnuskMudErTPt+HoMYQ5aVg3/LICSK5p7pfXYgRm4J1mMnoFtVOHCFjSrcA==",
+  "scriptSignature": "bsLh0dH6P01joD40S+tYbeoNgofyGuZVJoPVVUbmlJLsvPO3qYTR9Yvi8pl/1G+uP/UJquAW100YmyttulE+4cKVMc+Ki35HcRKGGcJVSf7ZwO7CVKgcCsqN60sdWN7Vd3Ldcp3PWilgYdgWmW7AV5ot7XW4h3IQjS6dgFgOhIVRZHl0YCTQWSgMKE6CX5cYH7BQNOhndVjr2L0OM2uIeOwhUl2VJMyvLfT3FFWeIc5S5djHOHZhSHNgZM+Aa6pTB+J46tZfOaK/FPGvvC55Y2DIs14APhJ24Wxsb9TFN8zAdchYhckmLjHoYxnQvpBOGAHWS34XKrnTaHd2RNVGDw==",
   "scriptPublicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo2LKVJv9iLb1lU1x4QA3jPVLRkZDeJN7RrIXmqPWv905GUpChbRLRBl7hzc2Fcx0CW0Q4GBNNuxMEQVmN6nD6VVx2npY7YLiIqkxakrZuL7NZTLX2Fn8C29Zdt1cSRiOk43V/qQzvZPQeoGEEGg8wP/KK6qAXI22V7qsSd4egKV8Z+mJaAH9eBjJrIATM35xqLcWibxeIuPxZnhcvdIBMq3EWf5q/BUSffGftMwM2jz9B8vTx35I1QAEpqcW8i9jog2wgNRFbUreeD4qsl1sjGU0xXmqbKHZdWZP1WgtjeOFqvxdjWkRdXC7L7Uemn9qthX//88leq/Qe+hqhhOQcQIDAQAB",
   "packages": [
     "Http",
@@ -42,6 +42,11 @@
     "cookiesToFind": [
       "refresh_token"
     ],
-    "cookiesExclOthers": false
+    "cookiesExclOthers": false,
+    "domainHeadersToFind": {
+      ".go3.ee": [
+        "API-DeviceUid"
+      ]
+    }
   }
 }
