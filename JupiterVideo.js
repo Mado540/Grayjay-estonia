@@ -312,6 +312,45 @@ function resolveErrLiveStreamUrl(liveId, fallbackUrl) {
   return fallbackUrl;
 }
 
+function getLiveDrmConfig(liveId) {
+  try {
+    var slugMap = { "etv": "etv", "etv2": "etv2", "etvpluss": "etvpluss" };
+    var slug = slugMap[String(liveId).toLowerCase()] || String(liveId).toLowerCase();
+    var headers = {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      "Referer": "https://otse.err.ee/k/" + slug
+    };
+    var pageResp = http.GET("https://otse.err.ee/k/" + slug, headers, false);
+    if (!pageResp || !pageResp.isOk || !pageResp.body) return null;
+    var m = String(pageResp.body).match(/var liveMedia = (\{[\s\S]*?\});/);
+    if (!m) return null;
+    var lm = JSON.parse(m[1]);
+    var drm = lm && lm.config && lm.config.drm;
+    if (!drm || !drm.srcs || !drm.srcs.dash || !drm.licenseServerUrls || !drm.licenseServerUrls.widevine || !drm.jwt) return null;
+    var schedResp = http.GET("https://otse.err.ee/api/tvSchedule/getExactSchedules?type=player&channel=" + encodeURIComponent(slug), headers, false);
+    if (!schedResp || !schedResp.isOk || !schedResp.body) return null;
+    var arr = JSON.parse(schedResp.body);
+    var now = Math.floor(Date.now() / 1000);
+    var active = false;
+    for (var i = 0; i < arr.length; i++) {
+      var it = arr[i];
+      if (it && it.startTime <= now && now < it.endTime) {
+        active = Number(it.drm) === 1;
+        break;
+      }
+    }
+    if (!active) return null;
+    var sessionHash = Math.round(Math.random() * 1e14);
+    return {
+      dashUrl: String(drm.srcs.dash).replace(".ee", ".ee/" + sessionHash),
+      licenseUrl: String(drm.licenseServerUrls.widevine),
+      jwt: String(drm.jwt)
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
 var SCHEDULE_CACHE = { date: "", data: null };
 
 function getLiveScheduleInfo(liveId) {
@@ -432,23 +471,57 @@ source.getContentDetails = function (url) {
 
     var realStreamUrl = resolveErrLiveStreamUrl(liveInfo.id, liveInfo.streamUrl);
     var useRemuxLive = false;
-    try {
-      var liveRemuxBase = (typeof DRONE_SERVER_URL !== "undefined" && DRONE_SERVER_URL)
-        ? String(DRONE_SERVER_URL).replace(/\/+$/, "")
-        : ((typeof globalThis !== "undefined" && globalThis.__DRONE_SERVER_URL)
-          ? String(globalThis.__DRONE_SERVER_URL).replace(/\/+$/, "")
-          : "");
-      if (liveRemuxBase) {
-        var livePrep = http.GET(liveRemuxBase + "/remux/live/" + String(liveInfo.id).toLowerCase() + "/prepare", {}, false);
-        if (livePrep && livePrep.isOk && livePrep.body) {
-          var livePrepJson = JSON.parse(livePrep.body);
-          if (livePrepJson && livePrepJson.playlist) {
-            realStreamUrl = liveRemuxBase + livePrepJson.playlist;
-            useRemuxLive = true;
+    var liveVideoSources = null;
+    var liveDrm = getLiveDrmConfig(liveInfo.id);
+    if (liveDrm && typeof DashWidevineSource !== "undefined") {
+      var liveDrmJwt = liveDrm.jwt;
+      liveVideoSources = [
+        new DashWidevineSource({
+          name: "OTSE DASH Widevine",
+          url: liveDrm.dashUrl,
+          duration: 0,
+          licenseUri: liveDrm.licenseUrl,
+          getLicenseRequestExecutor: function () {
+            return {
+              executeRequest: function (licenseUrl, headers, method, licenseRequestData) {
+                var response = http.POST(
+                  licenseUrl,
+                  licenseRequestData,
+                  {
+                    "X-AxDRM-Message": liveDrmJwt,
+                    "Content-Type": "application/octet-stream"
+                  },
+                  false,
+                  true
+                );
+                if (!response || !response.body) {
+                  throw new ScriptException("DRM litsents ebaõnnestus (HTTP " + (response ? response.code : "puudub") + ")");
+                }
+                return response.body;
+              }
+            };
+          }
+        })
+      ];
+    } else {
+      try {
+        var liveRemuxBase = (typeof DRONE_SERVER_URL !== "undefined" && DRONE_SERVER_URL)
+          ? String(DRONE_SERVER_URL).replace(/\/+$/, "")
+          : ((typeof globalThis !== "undefined" && globalThis.__DRONE_SERVER_URL)
+            ? String(globalThis.__DRONE_SERVER_URL).replace(/\/+$/, "")
+            : "");
+        if (liveRemuxBase) {
+          var livePrep = http.GET(liveRemuxBase + "/remux/live/" + String(liveInfo.id).toLowerCase() + "/prepare", {}, false);
+          if (livePrep && livePrep.isOk && livePrep.body) {
+            var livePrepJson = JSON.parse(livePrep.body);
+            if (livePrepJson && livePrepJson.playlist) {
+              realStreamUrl = liveRemuxBase + livePrepJson.playlist;
+              useRemuxLive = true;
+            }
           }
         }
-      }
-    } catch (e) {}
+      } catch (e) {}
+    }
     var sched = getLiveScheduleInfo(liveInfo.id);
     var videoTitle = (sched && sched.currentShow)
       ? liveInfo.name + " | Hetkel eetris: " + sched.currentShow
@@ -481,30 +554,34 @@ source.getContentDetails = function (url) {
       url: url,
       isLive: true,
       description: videoDesc,
-      video: new VideoSourceDescriptor([
-        useRemuxLive
-          ? new HLSSource({
-              name: "OTSE HLS",
-              url: realStreamUrl,
-              duration: 0
-            })
-          : new HLSSource({
-              name: "OTSE HLS",
-              url: realStreamUrl,
-              duration: 0,
-              // Grayjay HLSSource ei rakenda vana "headers" välja (JSHLSManifestSource
-              // loeb ainult requestModifier'it). Kasutame requestModifier'i, et
-              // ExoPlayer saadaks ERR-i voolule samad päised nagu brauser.
-              requestModifier: {
-                headers: {
-                  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                  "Referer": "https://jupiter.err.ee/",
-                  "Origin": "https://jupiter.err.ee"
-                },
-                options: { applyOtherHeaders: true }
-              }
-            })
-      ])
+      video: new VideoSourceDescriptor(
+        liveVideoSources
+          ? liveVideoSources
+          : [
+              useRemuxLive
+                ? new HLSSource({
+                    name: "OTSE HLS",
+                    url: realStreamUrl,
+                    duration: 0
+                  })
+                : new HLSSource({
+                    name: "OTSE HLS",
+                    url: realStreamUrl,
+                    duration: 0,
+                    // Grayjay HLSSource ei rakenda vana "headers" välja (JSHLSManifestSource
+                    // loeb ainult requestModifier'it). Kasutame requestModifier'i, et
+                    // ExoPlayer saadaks ERR-i voolule samad päised nagu brauser.
+                    requestModifier: {
+                      headers: {
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                        "Referer": "https://jupiter.err.ee/",
+                        "Origin": "https://jupiter.err.ee"
+                      },
+                      options: { applyOtherHeaders: true }
+                    }
+                  })
+            ]
+      )
     });
   }
 
