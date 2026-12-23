@@ -393,8 +393,18 @@ function go3LoadStream(productId, videoType) {
       if (errCode && errCode !== "ITEM_NOT_PAID") {
         throw new ScriptException("Go3 sessioon ei ole kehtiv või puudub juurdepääs (HTTP 403 " + errCode + "). Logi allikas uuesti sisse.");
       }
+      var authDiag = "";
+      try {
+        var detRes = go3RequestJson("/api/subscribers/detail?platform=BROWSER&lang=ET&tenant=OM_EE", true);
+        if (detRes.ok && detRes.json && detRes.json.id) {
+          authDiag = " [Go3 auth OK, tier " + (detRes.json.tier || "?") +
+            ", status " + (detRes.json.subscriberStatus || "?") + "]";
+        } else {
+          authDiag = " [Go3 auth puudub või ei kehti, detail HTTP " + detRes.code + "]";
+        }
+      } catch (e) {}
       throw new ScriptException("See sisu ei kuulu Go3 Go paketti või Go3 sessioon on aegunud (HTTP 403" +
-        (errCode ? " " + errCode : "") + ").");
+        (errCode ? " " + errCode : "") + ")." + authDiag);
     }
     throw new ScriptException("Go3 voo konfiguratsioon ebaõnnestus (HTTP " + cfgRes.code + ").");
   }
