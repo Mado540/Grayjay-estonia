@@ -688,7 +688,12 @@ source.getContentDetails = function (url) {
   // DRM-sisu (nt välismaa filmid) on ainult DASH Widevine kujul (/drm/ tee).
   // ERR-i litsentsiserver (Axinom) nõuab päist X-AxDRM-Message koos
   // media.jwt tokeniga — ilma selleta mängija keeldub.
-  var useWidevineDash = dashUrl.indexOf("/drm/") !== -1
+  var isDrmContent = !!(media.restrictions && media.restrictions.drm)
+    || dashUrl.indexOf("/drm/") !== -1
+    || mp4Url.indexOf("/drm/") !== -1
+    || hlsUrl.indexOf("/drm/") !== -1;
+  var useWidevineDash = isDrmContent
+    && dashUrl.indexOf("/drm/") !== -1
     && media.licenseServerUrl && media.licenseServerUrl.widevine
     && typeof DashWidevineSource !== "undefined";
 
@@ -701,8 +706,9 @@ source.getContentDetails = function (url) {
   // Grayjay Chromecast HLS-proksy kaotab fMP4 otsevoogudel EXT-X-MAP
   // init-segmendi, seega kasutame mitte-DRM sisul ERR-i otsest MP4 faili
   // (src.file). See mängib nii telefonis kui Chromecastis ilma proksy HLS-i
-  // vigadeta; kui MP4 puudub, jääb varuks HLS.
-  var useMp4Source = !useWidevineDash && !!mp4Url;
+  // vigadeta; kui MP4 puudub, jääb varuks HLS. DRM-sisu ei tohi kunagi
+  // MP4 otsevoogu panna (ERR /file/drm/...mp4 annab 403 ja vajab litsentsi).
+  var useMp4Source = !isDrmContent && !useWidevineDash && !!mp4Url;
 
   var root = data.rootContent || main;
   var seriesId = String(root.id || main.id);
