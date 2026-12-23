@@ -468,10 +468,16 @@ source.getContentDetails = function (url) {
           name: "OTSE HLS",
           url: realStreamUrl,
           duration: 0,
-          headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Referer": "https://jupiter.err.ee/",
-            "Origin": "https://jupiter.err.ee"
+          // Grayjay HLSSource ei rakenda vana "headers" välja (JSHLSManifestSource
+          // loeb ainult requestModifier'it). Kasutame requestModifier'i, et
+          // ExoPlayer saadaks ERR-i voolule samad päised nagu brauser.
+          requestModifier: {
+            headers: {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+              "Referer": "https://jupiter.err.ee/",
+              "Origin": "https://jupiter.err.ee"
+            },
+            options: { applyOtherHeaders: true }
           }
         })
       ])
