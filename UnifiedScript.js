@@ -2069,11 +2069,16 @@ function go3StripHtml(text) {
 function go3ParseUrl(url) {
   var s = String(url || "");
   if (s.indexOf("go3.ee") === -1) return null;
-  var m = s.match(/([^\/?#]+),(live|vod|episode|clip|serial|movie|programme)-(\d+)/i);
+  var m = s.match(/([^\/?#]+),(live|vod|episode|clip|serial|movie|programme|catchup)-(\d+)/i);
   if (!m) return null;
   var kind = m[2].toLowerCase();
   if (kind === "movie") kind = "vod";
-  return { slug: m[1], kind: kind, id: m[3] };
+  return {
+    slug: m[1],
+    kind: kind,
+    id: m[3],
+    isChannel: /\/channel\//i.test(s)
+  };
 }
 
 function go3WatchUrl(kind, slug, id) {
@@ -2083,6 +2088,27 @@ function go3WatchUrl(kind, slug, id) {
   if (k === "movie") k = "vod";
   if (k === "programme") k = "episode";
   return GO3_BASE + "/watch/" + slug + "," + k + "-" + id;
+}
+
+function go3ChannelUrl(slug, id) {
+  return GO3_BASE + "/channel/" + (slug || ("live-" + id)) + ",live-" + id;
+}
+
+function go3QueryParam(url, name) {
+  var s = String(url || "");
+  var qi = s.indexOf("?");
+  if (qi === -1) return "";
+  var q = s.substring(qi + 1).split("#")[0];
+  var parts = q.split("&");
+  for (var i = 0; i < parts.length; i++) {
+    var eq = parts[i].indexOf("=");
+    if (eq <= 0) continue;
+    if (parts[i].substring(0, eq) === name) {
+      try { return decodeURIComponent(parts[i].substring(eq + 1).replace(/\+/g, " ")); }
+      catch (e) { return parts[i].substring(eq + 1); }
+    }
+  }
+  return "";
 }
 
 function go3ItemUrl(item) {
@@ -2105,16 +2131,18 @@ function go3MakeVideo(item, opts) {
   var thumb = opts.thumbnail || go3PickImage(item);
   var authorName = opts.authorName || "Go3";
   var authorUrl = opts.authorUrl || GO3_BASE + "/";
+  var authorId = opts.authorId || "go3";
+  var authorThumb = opts.authorThumbnail || GO3_BASE + "/";
   var isLive = opts.isLive || type === "LIVE";
   return new PlatformVideo({
     id: new PlatformID("Go3", type.toLowerCase() + "_" + id, GO3_PLUGIN_ID),
     name: title,
     thumbnails: new Thumbnails(thumb ? [new Thumbnail(thumb, 720)] : []),
     author: new PlatformAuthorLink(
-      new PlatformID("Go3", "go3", GO3_PLUGIN_ID),
+      new PlatformID("Go3", authorId, GO3_PLUGIN_ID),
       authorName,
       authorUrl,
-      GO3_BASE + "/"
+      authorThumb
     ),
     uploadDate: isLive ? Math.floor(Date.now() / 1000) : go3Date(item.since || item.createdAt || item.modifiedAt),
     duration: Number(item.duration || 0) || 0,
@@ -2136,6 +2164,12 @@ function go3LocalTime(iso) {
   return go3Pad2(d.getHours()) + ":" + go3Pad2(d.getMinutes());
 }
 
+function go3LocalDateTime(iso) {
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return go3Pad2(d.getDate()) + "." + go3Pad2(d.getMonth() + 1) + " " + go3LocalTime(iso);
+}
+
 function go3FormatLocalApiTime(d) {
   var y = d.getFullYear();
   var mo = go3Pad2(d.getMonth() + 1);
@@ -2148,29 +2182,43 @@ function go3FormatLocalApiTime(d) {
   return y + "-" + mo + "-" + da + "T" + hh + ":" + mm + sign + go3Pad2(Math.floor(a / 60)) + go3Pad2(a % 60);
 }
 
-function go3FetchProgrammes(ids) {
-  var map = {};
-  if (!ids || !ids.length) return map;
-  var now = Date.now();
-  var since = new Date(now - 2 * 3600 * 1000);
-  var till = new Date(now + 4 * 3600 * 1000);
+function go3FetchProgrammesOnce(ids, sinceDate, tillDate) {
   var qs = "";
   for (var i = 0; i < ids.length; i++) {
     qs += (qs ? "&" : "") + "liveId[]=" + encodeURIComponent(String(ids[i]));
   }
   var path = "/api/products/lives/programmes?" + qs +
-    "&since=" + encodeURIComponent(go3FormatLocalApiTime(since)) +
-    "&till=" + encodeURIComponent(go3FormatLocalApiTime(till)) +
+    "&since=" + encodeURIComponent(go3FormatLocalApiTime(sinceDate)) +
+    "&till=" + encodeURIComponent(go3FormatLocalApiTime(tillDate)) +
     "&platform=BROWSER&lang=ET&tenant=OM_EE";
   var res = go3RequestJson(path, false);
-  if (!res.ok || !res.json || !res.json.length) return map;
-  for (var j = 0; j < res.json.length; j++) {
-    var p = res.json[j];
-    if (!p) continue;
-    var cid = (p.live && p.live.id) ? String(p.live.id) : "";
-    if (!cid) continue;
-    if (!map[cid]) map[cid] = [];
-    map[cid].push(p);
+  if (!res.ok || !res.json || !res.json.length) return [];
+  return res.json;
+}
+
+function go3FetchProgrammesRange(ids, sinceDate, tillDate) {
+  var map = {};
+  if (!ids || !ids.length) return map;
+  var start = sinceDate.getTime();
+  var endAll = tillDate.getTime();
+  // Go3 EPG API lubab korraga kuni ~24h vahemikku; küsi 7 päeva 24h tükkidena.
+  var step = 24 * 3600 * 1000;
+  var seen = {};
+  while (start < endAll) {
+    var end = Math.min(start + step, endAll);
+    var arr = go3FetchProgrammesOnce(ids, new Date(start), new Date(end));
+    for (var j = 0; j < arr.length; j++) {
+      var p = arr[j];
+      if (!p) continue;
+      var cid = (p.live && p.live.id) ? String(p.live.id) : "";
+      if (!cid) continue;
+      var key = cid + ":" + (p.id || p.programRecordingId || (p.since + "|" + p.title));
+      if (seen[key]) continue;
+      seen[key] = true;
+      if (!map[cid]) map[cid] = [];
+      map[cid].push(p);
+    }
+    start = end;
   }
   for (var k in map) {
     if (!map.hasOwnProperty(k)) continue;
@@ -2179,6 +2227,11 @@ function go3FetchProgrammes(ids) {
     });
   }
   return map;
+}
+
+function go3FetchProgrammes(ids) {
+  var now = Date.now();
+  return go3FetchProgrammesRange(ids, new Date(now - 2 * 3600 * 1000), new Date(now + 4 * 3600 * 1000));
 }
 
 function go3CurrentProgramme(list, nowMs) {
@@ -2233,7 +2286,15 @@ function go3FetchLiveChannels() {
       images: c.images,
       artworks: c.artworks,
       since: c.since
-    }, { isLive: true, title: title, thumbnail: thumb });
+    }, {
+      isLive: true,
+      title: title,
+      thumbnail: thumb,
+      authorName: c.title || "Go3",
+      authorUrl: go3ChannelUrl(c.slug, c.id),
+      authorThumbnail: go3PickImage(c) || GO3_BASE + "/",
+      authorId: "channel_" + c.id
+    });
     list.push({ rank: Number(c.rank || 9999), order: raw[j].order, video: video });
   }
   list.sort(function (a, b) {
@@ -2315,15 +2376,36 @@ source.search = function (query, type, order, filters) {
   });
 };
 
-// --- SARJAD (kanal + hooajad/osad) ---
+// --- SARJAD + GO3 KANALITE JÄRELVaatAMINE (7 päeva) ---
+function go3IsChannelInfo(info) {
+  return !!(info && (info.kind === "serial" || (info.kind === "live" && info.isChannel)));
+}
+
 source.isChannelUrl = function (url) {
-  var info = go3ParseUrl(url);
-  return !!(info && info.kind === "serial");
+  return go3IsChannelInfo(go3ParseUrl(url));
 };
 
 source.getChannel = function (url) {
   var info = go3ParseUrl(url);
-  if (!info || info.kind !== "serial") throw new ScriptException("Vigane Go3 sarja URL");
+  if (!go3IsChannelInfo(info)) throw new ScriptException("Vigane Go3 kanali URL");
+  if (info.kind === "live") {
+    var liveRes = go3RequestJson("/api/products/lives/" + info.id + "?platform=BROWSER&lang=ET&tenant=OM_EE", false);
+    if (!liveRes.ok || !liveRes.json) {
+      throw new ScriptException("Go3 kanali andmete laadimine ebaõnnestus (HTTP " + liveRes.code + ")");
+    }
+    var ch = liveRes.json;
+    var chThumb = go3PickImage(ch) || GO3_BASE;
+    return new PlatformChannel({
+      id: new PlatformID("Go3", "channel_" + info.id, GO3_PLUGIN_ID),
+      name: ch.title || info.slug || "Go3 kanal",
+      thumbnail: chThumb,
+      banner: chThumb,
+      subscribers: 0,
+      description: "Go3 otsekanal ja viimase 7 päeva järelvaatamine.",
+      url: url,
+      links: {}
+    });
+  }
   var res = go3RequestJson("/api/products/vods/serials/" + info.id + "?platform=BROWSER&lang=ET&tenant=OM_EE", true);
   if (!res.ok || !res.json) {
     throw new ScriptException("Go3 sarja andmete laadimine ebaõnnestus (HTTP " + res.code + ")");
@@ -2389,8 +2471,70 @@ function go3SeasonPager(serialId, serialTitle, seasons, seasonIndex) {
   return pager;
 }
 
+function go3CatchupPager(channelId, channelTitle, channelSlug, channelThumb) {
+  var nowMs = Date.now();
+  var since = new Date(nowMs - 7 * 24 * 3600 * 1000);
+  var till = new Date(nowMs);
+  var epg = go3FetchProgrammesRange([channelId], since, till);
+  var progs = epg[String(channelId)] || [];
+  var videos = [];
+  for (var i = progs.length - 1; i >= 0 && videos.length < 240; i--) {
+    var p = progs[i];
+    if (!p || !p.programRecordingId) continue;
+    var s = Date.parse(p.since || "");
+    var e = Date.parse(p.till || "");
+    if (isNaN(s) || isNaN(e) || e > nowMs) continue;
+    if (p.available === false) continue;
+    if (p.catchupTill) {
+      var cu = Date.parse(p.catchupTill);
+      if (!isNaN(cu) && cu <= nowMs) continue;
+    }
+    var dur = Math.max(0, Math.round((e - s) / 1000));
+    var ptitle = p.title || "Go3 saade";
+    var img = go3PickImage(p) || channelThumb || "";
+    var url = GO3_BASE + "/watch/" + encodeURIComponent(p.slug || ("saade-" + p.id)) +
+      ",catchup-" + p.programRecordingId +
+      "?t=" + encodeURIComponent(ptitle) +
+      "&d=" + dur +
+      "&s=" + encodeURIComponent(p.since || "") +
+      "&ch=" + encodeURIComponent(channelTitle || "") +
+      "&cid=" + encodeURIComponent(String(channelId)) +
+      "&cslug=" + encodeURIComponent(channelSlug || "") +
+      "&img=" + encodeURIComponent(img);
+    videos.push(new PlatformVideo({
+      id: new PlatformID("Go3", "catchup_" + p.programRecordingId, GO3_PLUGIN_ID),
+      name: go3LocalDateTime(p.since) + " — " + ptitle,
+      thumbnails: new Thumbnails(img ? [new Thumbnail(img, 720)] : []),
+      author: new PlatformAuthorLink(
+        new PlatformID("Go3", "channel_" + channelId, GO3_PLUGIN_ID),
+        channelTitle || "Go3",
+        go3ChannelUrl(channelSlug, channelId),
+        channelThumb || GO3_BASE + "/"
+      ),
+      uploadDate: Math.floor(s / 1000),
+      duration: dur,
+      viewCount: 0,
+      url: url,
+      isLive: false
+    }));
+  }
+  return new VideoPager(videos, false, {}, function () {
+    return new VideoPager([], false, {});
+  });
+}
+
 source.getChannelContents = function (url, type, order, filters) {
   var info = go3ParseUrl(url);
+  if (info && info.kind === "live" && info.isChannel) {
+    var liveRes = go3RequestJson("/api/products/lives/" + info.id + "?platform=BROWSER&lang=ET&tenant=OM_EE", false);
+    var ch = (liveRes.ok && liveRes.json) ? liveRes.json : {};
+    return go3CatchupPager(
+      String(info.id),
+      ch.title || info.slug || "Go3 kanal",
+      info.slug || ch.slug || "",
+      go3PickImage(ch) || ""
+    );
+  }
   if (!info || info.kind !== "serial") throw new ScriptException("Vigane Go3 sarja URL");
   var detail = go3RequestJson("/api/products/vods/serials/" + info.id + "?platform=BROWSER&lang=ET&tenant=OM_EE", true);
   var serialTitle = (detail.ok && detail.json && detail.json.title) ? detail.json.title : "Go3 sari";
@@ -2402,10 +2546,10 @@ source.getChannelContents = function (url, type, order, filters) {
   return go3SeasonPager(String(info.id), serialTitle, seasons, 0);
 };
 
-// --- MÄNGITAV SISU (otse + VOD/osa) ---
+// --- MÄNGITAV SISU (otse + VOD/osa + järelvaatamine) ---
 source.isContentDetailsUrl = function (url) {
   var info = go3ParseUrl(url);
-  return !!(info && info.kind !== "serial");
+  return !!(info && info.kind !== "serial" && !(info.kind === "live" && info.isChannel));
 };
 
 function go3BuildWidevineSource(dashUrl, licenseUrl, duration) {
@@ -2510,6 +2654,7 @@ function go3LiveDetails(info, url) {
     }
     descParts.push("Järgmised saated:\n" + rows.join("\n"));
   }
+  descParts.push("7 päeva järelvaatamine: puuduta kanali nime \"" + baseTitle + "\".");
   var description = descParts.join("\n\n") ||
     go3StripHtml(detail.description || detail.lead || "") || "Go3 otsekanal.";
   var widevine = go3BuildWidevineSource(stream.dashUrl, stream.licenseUrl, 0);
@@ -2518,10 +2663,10 @@ function go3LiveDetails(info, url) {
     name: title,
     thumbnails: new Thumbnails(thumb ? [new Thumbnail(thumb, 720)] : []),
     author: new PlatformAuthorLink(
-      new PlatformID("Go3", "go3", GO3_PLUGIN_ID),
-      "Go3",
-      GO3_BASE + "/",
-      GO3_BASE + "/"
+      new PlatformID("Go3", "channel_" + info.id, GO3_PLUGIN_ID),
+      baseTitle,
+      go3ChannelUrl(info.slug, info.id),
+      go3PickImage(detail) || GO3_BASE + "/"
     ),
     uploadDate: Math.floor(Date.now() / 1000),
     duration: 0,
@@ -2598,11 +2743,45 @@ function go3SerialFirstEpisodeDetails(info, url) {
   throw new ScriptException("Sellel Go3 sarjal pole saadaolevaid osi.");
 }
 
+function go3CatchupDetails(info, url) {
+  var recId = String(info.id);
+  var stream = go3LoadStream(recId, "CATCHUP");
+  var title = go3QueryParam(url, "t") || info.slug || "Go3 järelvaatamine";
+  var dur = Number(go3QueryParam(url, "d") || 0) || 0;
+  var since = go3QueryParam(url, "s") || "";
+  var channelTitle = go3QueryParam(url, "ch") || "Go3";
+  var channelId = go3QueryParam(url, "cid") || "";
+  var channelSlug = go3QueryParam(url, "cslug") || "";
+  var thumb = go3QueryParam(url, "img") || "";
+  var authorUrl = channelId ? go3ChannelUrl(channelSlug, channelId) : GO3_BASE + "/";
+  var widevine = go3BuildWidevineSource(stream.dashUrl, stream.licenseUrl, dur);
+  var desc = channelTitle + (since ? " — järelvaatamine (" + go3LocalDateTime(since) + ")" : " — järelvaatamine");
+  return new PlatformVideoDetails({
+    id: new PlatformID("Go3", "catchup_" + recId, GO3_PLUGIN_ID),
+    name: title,
+    thumbnails: new Thumbnails(thumb ? [new Thumbnail(thumb, 720)] : []),
+    author: new PlatformAuthorLink(
+      new PlatformID("Go3", channelId ? "channel_" + channelId : "go3", GO3_PLUGIN_ID),
+      channelTitle,
+      authorUrl,
+      thumb || GO3_BASE + "/"
+    ),
+    uploadDate: since ? go3Date(since) : Math.floor(Date.now() / 1000),
+    duration: dur,
+    viewCount: 0,
+    url: url,
+    isLive: false,
+    description: desc,
+    video: new VideoSourceDescriptor([widevine])
+  });
+}
+
 source.getContentDetails = function (url) {
   var info = go3ParseUrl(url);
   if (!info) throw new ScriptException("Vigane Go3 URL");
   if (info.kind === "serial") return go3SerialFirstEpisodeDetails(info, url);
   if (info.kind === "live") return go3LiveDetails(info, url);
+  if (info.kind === "catchup") return go3CatchupDetails(info, url);
   if (info.kind === "programme") {
     throw new ScriptException("Go3 järelvaadatav saade pole selles pluginas veel toetatud.");
   }
