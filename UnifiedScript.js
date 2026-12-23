@@ -1645,7 +1645,8 @@ source.getContentDetails = function (url) {
 
   // Chromecast ei mängi Duoplay eraldi raw-AAC audiorada ilma saatja
   // hlsSegmentFormat=AAC päiseta (Grayjay ei saada seda). Kasuta
-  // remux-proksyt, mis teeb video+est-audio üheks muxitud TS HLS-iks.
+  // remux-proksyt, mis teeb video+audiradad üheks muxitud TS HLS-iks.
+  var remuxSubtitles = [];
   try {
     var remuxBase = (typeof globalThis !== "undefined" && globalThis.__DRONE_SERVER_URL)
       ? String(globalThis.__DRONE_SERVER_URL).replace(/\/+$/, "")
@@ -1656,6 +1657,18 @@ source.getContentDetails = function (url) {
         var remuxJson = JSON.parse(remuxResp.body);
         if (remuxJson && remuxJson.playlist) {
           manifestUrl = remuxBase + remuxJson.playlist;
+        }
+        if (remuxJson && remuxJson.subtitles && remuxJson.subtitles.length) {
+          for (var rsi = 0; rsi < remuxJson.subtitles.length; rsi++) {
+            var rsub = remuxJson.subtitles[rsi];
+            if (!rsub || !rsub.path) continue;
+            remuxSubtitles.push({
+              name: rsub.name || "Subtiitrid",
+              url: remuxBase + rsub.path,
+              format: "text/vtt",
+              language: rsub.language ? String(rsub.language).toLowerCase() : ""
+            });
+          }
         }
       }
     }
@@ -1682,6 +1695,7 @@ source.getContentDetails = function (url) {
     url: url,
     isLive: false,
     description: description,
+    subtitles: remuxSubtitles,
     video: new VideoSourceDescriptor([
       new HLSSource({
         name: "HLS Auto",
