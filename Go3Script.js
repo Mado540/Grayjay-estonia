@@ -34,24 +34,47 @@ source.enable = function (conf, settings, savedState) {};
 // (refresh_token küpsisest). Teeme sama: oma auth-klient (http.newClient) ja
 // httpsession PUT enne autentitud päringuid.
 var go3AuthClient = null;
+var go3SessionRefreshedAt = 0;
+var GO3_SESSION_REFRESH_MS = 10 * 60 * 1000;
 
 function go3RefreshSession() {
-  if (!go3AuthClient) return false;
+  var url = GO3_BASE + "/api/subscribers/httpsession?platform=BROWSER";
   try {
-    go3AuthClient.request("PUT",
-      GO3_BASE + "/api/subscribers/httpsession?platform=BROWSER", GO3_API_HEADERS);
-    return true;
+    var resp = null;
+    if (go3AuthClient) {
+      resp = go3AuthClient.request("PUT", url, GO3_API_HEADERS);
+    } else if (typeof http.request === "function") {
+      resp = http.request("PUT", url, GO3_API_HEADERS, true);
+    } else {
+      return false;
+    }
+    if (resp && resp.isOk) {
+      go3SessionRefreshedAt = Date.now();
+      return true;
+    }
+    return false;
   } catch (e) { return false; }
 }
 
 function go3GetAuthClient() {
-  if (go3AuthClient) return go3AuthClient;
+  if (go3AuthClient) {
+    if (Date.now() - go3SessionRefreshedAt > GO3_SESSION_REFRESH_MS) go3RefreshSession();
+    return go3AuthClient;
+  }
   if (typeof http.newClient !== "function") return null;
   try {
     go3AuthClient = http.newClient(true);
   } catch (e) { go3AuthClient = null; return null; }
   go3RefreshSession();
   return go3AuthClient;
+}
+
+function go3RawGet(url, wantAuth) {
+  if (wantAuth) {
+    var cl = go3GetAuthClient();
+    return cl ? cl.GET(url, GO3_API_HEADERS) : http.GET(url, GO3_API_HEADERS, true, false);
+  }
+  return http.GET(url, GO3_API_HEADERS, false, false);
 }
 
 function go3FullUrl(url) {
@@ -74,11 +97,11 @@ function go3RequestJson(path, useAuth) {
   var wantAuth = useAuth !== false;
   var resp = null;
   try {
-    if (wantAuth) {
-      var cl = go3GetAuthClient();
-      resp = cl ? cl.GET(url, GO3_API_HEADERS) : http.GET(url, GO3_API_HEADERS, true, false);
-    } else {
-      resp = http.GET(url, GO3_API_HEADERS, false, false);
+    resp = go3RawGet(url, wantAuth);
+    // Aegunud Go3 sessioon annab 403/401: pikenda sessiooni ja korda päringut
+    // (sama teeb Go3 veebileht ise enne autentitud API-kutseid).
+    if (wantAuth && resp && !resp.isOk && (resp.code === 403 || resp.code === 401)) {
+      if (go3RefreshSession()) resp = go3RawGet(url, wantAuth);
     }
   } catch (e) {
     return { ok: false, code: 0, json: null, error: String(e) };
@@ -632,6 +655,11 @@ function go3BuildWidevineSource(dashUrl, licenseUrl, duration) {
             var cl2 = go3GetAuthClient();
             if (cl2) resp = cl2.POST(licenseUrl, licenseRequestData, GO3_LICENSE_HEADERS, true);
             else resp = http.POST(licenseUrl, licenseRequestData, GO3_LICENSE_HEADERS, true, true);
+            if ((!resp || !resp.isOk) && go3RefreshSession()) {
+              cl2 = go3GetAuthClient();
+              if (cl2) resp = cl2.POST(licenseUrl, licenseRequestData, GO3_LICENSE_HEADERS, true);
+              else resp = http.POST(licenseUrl, licenseRequestData, GO3_LICENSE_HEADERS, true, true);
+            }
           } catch (e) {
             throw new ScriptException("Go3 DRM litsentsi päring ebaõnnestus: " + e);
           }
@@ -649,9 +677,6 @@ function go3LoadStream(productId, videoType) {
   var cfgPath = "/api/products/" + productId + "/videos/player/configuration?platform=BROWSER&videoType=" +
     videoType + "&dai=true&firstInSession=true&lang=ET&tenant=OM_EE";
   var cfgRes = go3RequestJson(cfgPath, true);
-  if (!cfgRes.ok && cfgRes.code === 403) {
-    if (go3RefreshSession()) cfgRes = go3RequestJson(cfgPath, true);
-  }
   if (!cfgRes.ok || !cfgRes.json) {
     if (cfgRes.code === 403) {
       var errCode = "";
