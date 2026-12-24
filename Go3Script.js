@@ -27,6 +27,33 @@ var GO3_LICENSE_HEADERS = {
 
 source.enable = function (conf, settings, savedState) {};
 
+// --- Autentimisega HTTP-klient + Go3 sessiooni pikendus ---
+// Grayjay hoiab login'i hetkel püütud küpsiseid ja plugin'i uuesti laadimisel
+// taandub mällu salvestatud uuendused login-aegsele seisu. Go3 veebileht
+// uuendab lühiealist sessiooni PUT /api/subscribers/httpsession kaudu
+// (refresh_token küpsisest). Teeme sama: oma auth-klient (http.newClient) ja
+// httpsession PUT enne autentitud päringuid.
+var go3AuthClient = null;
+
+function go3RefreshSession() {
+  if (!go3AuthClient) return false;
+  try {
+    go3AuthClient.request("PUT",
+      GO3_BASE + "/api/subscribers/httpsession?platform=BROWSER", GO3_API_HEADERS);
+    return true;
+  } catch (e) { return false; }
+}
+
+function go3GetAuthClient() {
+  if (go3AuthClient) return go3AuthClient;
+  if (typeof http.newClient !== "function") return null;
+  try {
+    go3AuthClient = http.newClient(true);
+  } catch (e) { go3AuthClient = null; return null; }
+  go3RefreshSession();
+  return go3AuthClient;
+}
+
 function go3FullUrl(url) {
   var s = String(url || "");
   if (s.indexOf("https://") === 0 || s.indexOf("http://") === 0) return s;
@@ -44,9 +71,15 @@ function go3AbsImage(url) {
 
 function go3RequestJson(path, useAuth) {
   var url = path.indexOf("http") === 0 ? path : GO3_BASE + path;
+  var wantAuth = useAuth !== false;
   var resp = null;
   try {
-    resp = http.GET(url, GO3_API_HEADERS, useAuth !== false, false);
+    if (wantAuth) {
+      var cl = go3GetAuthClient();
+      resp = cl ? cl.GET(url, GO3_API_HEADERS) : http.GET(url, GO3_API_HEADERS, true, false);
+    } else {
+      resp = http.GET(url, GO3_API_HEADERS, false, false);
+    }
   } catch (e) {
     return { ok: false, code: 0, json: null, error: String(e) };
   }
@@ -596,7 +629,9 @@ function go3BuildWidevineSource(dashUrl, licenseUrl, duration) {
         executeRequest: function (licenseUrl, headers, method, licenseRequestData) {
           var resp = null;
           try {
-            resp = http.POST(licenseUrl, licenseRequestData, GO3_LICENSE_HEADERS, true, true);
+            var cl2 = go3GetAuthClient();
+            if (cl2) resp = cl2.POST(licenseUrl, licenseRequestData, GO3_LICENSE_HEADERS, true);
+            else resp = http.POST(licenseUrl, licenseRequestData, GO3_LICENSE_HEADERS, true, true);
           } catch (e) {
             throw new ScriptException("Go3 DRM litsentsi päring ebaõnnestus: " + e);
           }
@@ -614,6 +649,9 @@ function go3LoadStream(productId, videoType) {
   var cfgPath = "/api/products/" + productId + "/videos/player/configuration?platform=BROWSER&videoType=" +
     videoType + "&dai=true&firstInSession=true&lang=ET&tenant=OM_EE";
   var cfgRes = go3RequestJson(cfgPath, true);
+  if (!cfgRes.ok && cfgRes.code === 403) {
+    if (go3RefreshSession()) cfgRes = go3RequestJson(cfgPath, true);
+  }
   if (!cfgRes.ok || !cfgRes.json) {
     if (cfgRes.code === 403) {
       var errCode = "";
