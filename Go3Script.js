@@ -410,6 +410,54 @@ function go3FetchLiveChannels() {
   return out;
 }
 
+// --- JÄRELVAAATAV SAADE OTSINGUTULEMUSEST ---
+// Go3 otsing tagastab ka PROGRAMME kirjeid (eetris olnud saated, millel on
+// programRecordingId ja catchupTill) — need mängivad järelvaatamise URL-i kaudu.
+function go3CatchupVideoFromProgramme(p, fallbackChannel) {
+  if (!p || !p.programRecordingId) return null;
+  var nowMs = Date.now();
+  var s = Date.parse(p.since || "");
+  var e = Date.parse(p.till || "");
+  if (isNaN(s) || isNaN(e) || e > nowMs) return null;
+  if (p.available === false) return null;
+  if (p.catchupTill) {
+    var cu = Date.parse(p.catchupTill);
+    if (!isNaN(cu) && cu <= nowMs) return null;
+  }
+  var live = p.live || {};
+  var channelId = live.id || (fallbackChannel && fallbackChannel.id) || "";
+  var channelTitle = live.title || (fallbackChannel && fallbackChannel.title) || "Go3";
+  var channelSlug = live.slug || (fallbackChannel && fallbackChannel.slug) || "";
+  var dur = Math.max(0, Math.round((e - s) / 1000));
+  var ptitle = p.title || "Go3 saade";
+  var img = go3PickImage(p) || "";
+  var url = GO3_BASE + "/watch/" + encodeURIComponent(p.slug || ("saade-" + p.id)) +
+    ",catchup-" + encodeURIComponent(String(p.programRecordingId)) +
+    "?t=" + encodeURIComponent(ptitle) +
+    "&d=" + dur +
+    "&s=" + encodeURIComponent(p.since || "") +
+    "&ch=" + encodeURIComponent(channelTitle) +
+    "&cid=" + encodeURIComponent(String(channelId)) +
+    "&cslug=" + encodeURIComponent(channelSlug) +
+    "&img=" + encodeURIComponent(img);
+  return new PlatformVideo({
+    id: new PlatformID("Go3", "catchup_" + p.programRecordingId, GO3_PLUGIN_ID),
+    name: go3LocalDateTime(p.since) + " — " + ptitle,
+    thumbnails: new Thumbnails(img ? [new Thumbnail(img, 720)] : []),
+    author: new PlatformAuthorLink(
+      new PlatformID("Go3", channelId ? ("channel_" + channelId) : "go3", GO3_PLUGIN_ID),
+      channelTitle,
+      channelId ? go3ChannelUrl(channelSlug, channelId) : GO3_BASE + "/",
+      GO3_BASE + "/"
+    ),
+    uploadDate: Math.floor(s / 1000),
+    duration: dur,
+    viewCount: 0,
+    url: url,
+    isLive: false
+  });
+}
+
 // --- VÄRSKED TASUTA VOD-ID (Go3 Go) ---
 function go3FetchRecentFree(limit) {
   var res = go3RequestJson("/api/products/vods/filtering?platform=BROWSER&lang=ET&tenant=OM_EE", true);
@@ -468,6 +516,16 @@ source.search = function (query, type, order, filters) {
     var it = items[i];
     if (!it || !it.id || it.active === false) continue;
     var t = String(it.type || "").toUpperCase();
+    if (t === "PROGRAMME") {
+      if (!it.programRecordingId) continue;
+      var pkey = "catchup:" + it.programRecordingId;
+      if (seen[pkey]) continue;
+      var catchupVideo = go3CatchupVideoFromProgramme(it, it.live);
+      if (!catchupVideo) continue;
+      seen[pkey] = true;
+      results.push(catchupVideo);
+      continue;
+    }
     if (t !== "VOD" && t !== "EPISODE" && t !== "SERIAL" && t !== "CLIP") continue;
     if (it.payable === true) continue;
     var key = t + ":" + it.id;
