@@ -6,10 +6,10 @@
   "sourceUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedConfig.json",
   "repositoryUrl": "https://github.com/Mado540/Grayjay-estonia/",
   "scriptUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedScript.js",
-  "version": 26,
+  "version": 27,
   "iconUrl": "https://raw.githubusercontent.com/Mado540/Grayjay-estonia/refs/heads/main/UnifiedIcon.png",
   "id": "5e353067-61ea-4bc3-99a5-870cef799677",
-  "scriptSignature": "axEF+w4iETVl4FNfSomAYmBXxNv1bQSNmlFZseovcvEdGZpijccxblJgEQWh5/py+nDprVfwL+v8KQHqnPP2B+HwdI5Y3GZjhoj34NjDbbrPXIXDOh0dWZewQ29HEX60uE2G9JT2ffnku3EJO5rNMwXC3pAiqOadSahT30oNnpzfrxz/rCvf20M9e3URXbHErSxQHGVzukfusqZfloxwb12EPkSIXiapqyjsk71Fyrw+bt6Xm647EP7onPceBau9mCQUkgbcxkZXh9xSBTPEpn8chzB4J2Qn+S4jysa1pDFYTbfL/MtUV05RndQgqfMf2ulGIctOloUAODmypSfzrg==",
+  "scriptSignature": "mu0ZtTrebfnEvOiTUcy1IPOgKCZuMOmaXH/V10XjQPjMGU0bna4ozMmDS+HHn4Rxu5Z6kNCLyXeucveFA+S1ki5x+Wsi9qvT51YrQPcObtin0s+5JadFqiTVlcbKopiEdsgvPAF/9WnS0uYJYP+zyuQs6P+Gb6AYihZFmAga8VZ1NfkDVStEZfR7S/r9ifSSrRwFKLNM5u0vwNOc9Fh5d5srgt+kS9zCC9VQH0fqCHfsZRHruGxDcY5MAum7+UQJgDG7eSjdP1HR43M7+kXytRk3cLXNbTqWKA/C9qQbdKoZMb3lPNfmBSCw471uZOP7IhepRYmFTcecLWjzRC3fAw==",
   "scriptPublicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo2LKVJv9iLb1lU1x4QA3jPVLRkZDeJN7RrIXmqPWv905GUpChbRLRBl7hzc2Fcx0CW0Q4GBNNuxMEQVmN6nD6VVx2npY7YLiIqkxakrZuL7NZTLX2Fn8C29Zdt1cSRiOk43V/qQzvZPQeoGEEGg8wP/KK6qAXI22V7qsSd4egKV8Z+mJaAH9eBjJrIATM35xqLcWibxeIuPxZnhcvdIBMq3EWf5q/BUSffGftMwM2jz9B8vTx35I1QAEpqcW8i9jog2wgNRFbUreeD4qsl1sjGU0xXmqbKHZdWZP1WgtjeOFqvxdjWkRdXC7L7Uemn9qthX//88leq/Qe+hqhhOQcQIDAQAB",
   "packages": [
     "Http",

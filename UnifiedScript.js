@@ -2379,8 +2379,73 @@ function go3FetchLiveChannels() {
 }
 
 // --- JÄRELVAAATAV SAADE OTSINGUTULEMUSEST ---
-// Go3 otsing tagastab ka PROGRAMME kirjeid (eetris olnud saated, millel on
-// programRecordingId ja catchupTill) — need mängivad järelvaatamise URL-i kaudu.
+// Go3 otsing tagastab ka PROGRAMME kirjeid (eetris olnud saated), aga sageli
+// mitte-freemium kanalivariandi (nt "TV6 EE" id 4298785) programRecordingId-ga,
+// mis Go3 Go paketis 403 ITEM_NOT_PAID annab. Seetõttu otsime kanali
+// freemium-vaste (sama slug/pealkiri, nt "TV6" id 11693243) ja selle EPG-st
+// õige programRecordingId, mis on Go3 Go-s mängitav.
+var go3LiveChannelsCache = null;
+var go3EpgDayCache = {};
+
+function go3GetLiveChannels() {
+  if (go3LiveChannelsCache) return go3LiveChannelsCache;
+  var res = go3RequestJson("/api/products/lives?platform=BROWSER&lang=ET&tenant=OM_EE", false);
+  go3LiveChannelsCache = (res.ok && res.json && res.json.length) ? res.json : [];
+  return go3LiveChannelsCache;
+}
+
+function go3NormChannelTitle(t) {
+  return String(t || "").toLowerCase().replace(/\s+ee$/, "").replace(/\s+/g, " ").trim();
+}
+
+function go3FindFreemiumChannel(live) {
+  if (!live) return null;
+  var channels = go3GetLiveChannels();
+  var i, c;
+  for (i = 0; i < channels.length; i++) {
+    c = channels[i];
+    if (!c || c.active === false || !c.freemium) continue;
+    if (String(c.id) === String(live.id)) return c;
+  }
+  var wantSlug = String(live.slug || "").toLowerCase();
+  var wantTitle = go3NormChannelTitle(live.title);
+  var slugMatch = null;
+  for (i = 0; i < channels.length; i++) {
+    c = channels[i];
+    if (!c || c.active === false || !c.freemium) continue;
+    if (String(c.slug || "").toLowerCase() !== wantSlug) continue;
+    if (go3NormChannelTitle(c.title) === wantTitle) return c;
+    if (!slugMatch) slugMatch = c;
+  }
+  return slugMatch;
+}
+
+function go3FindFreemiumProgramme(item, channel) {
+  if (!item || !channel || !item.since) return null;
+  var s = Date.parse(item.since);
+  if (isNaN(s)) return null;
+  var d = new Date(s);
+  var y = d.getFullYear(), mo = d.getMonth(), da = d.getDate();
+  var key = String(channel.id) + ":" + y + "-" + mo + "-" + da;
+  var list = go3EpgDayCache[key];
+  if (!list) {
+    var dayStart = new Date(y, mo, da, 0, 0, 0);
+    var dayEnd = new Date(y, mo, da, 23, 59, 0);
+    list = go3FetchProgrammesOnce([channel.id], dayStart, dayEnd);
+    go3EpgDayCache[key] = list || [];
+  }
+  var title = String(item.title || "");
+  var fallback = null;
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i];
+    if (!p || !p.programRecordingId) continue;
+    if (Date.parse(p.since || "") !== s) continue;
+    if (!title || p.title === title) return p;
+    if (!fallback) fallback = p;
+  }
+  return fallback;
+}
+
 function go3CatchupVideoFromProgramme(p, fallbackChannel) {
   if (!p || !p.programRecordingId) return null;
   var nowMs = Date.now();
@@ -2488,9 +2553,22 @@ source.search = function (query, type, order, filters) {
       // Otsinguindeksis on eetris olnud saated active=false (arhiivikirjed),
       // kuid järelvaatamine toimib programRecordingId + catchupTill järgi.
       if (!it.programRecordingId) continue;
-      var pkey = "catchup:" + it.programRecordingId;
+      var itEnd = Date.parse(it.till || "");
+      if (!isNaN(itEnd) && itEnd > Date.now()) continue;
+      if (it.catchupTill) {
+        var itCatchupTill = Date.parse(it.catchupTill);
+        if (!isNaN(itCatchupTill) && itCatchupTill <= Date.now()) continue;
+      }
+      var freeChannel = go3FindFreemiumChannel(it.live);
+      if (!freeChannel) continue;
+      var playable = it;
+      if (String((it.live && it.live.id) || "") !== String(freeChannel.id)) {
+        playable = go3FindFreemiumProgramme(it, freeChannel);
+        if (!playable) continue;
+      }
+      var pkey = "catchup:" + playable.programRecordingId;
       if (seen[pkey]) continue;
-      var catchupVideo = go3CatchupVideoFromProgramme(it, it.live);
+      var catchupVideo = go3CatchupVideoFromProgramme(playable, freeChannel);
       if (!catchupVideo) continue;
       seen[pkey] = true;
       results.push(catchupVideo);
