@@ -1980,9 +1980,11 @@ var GO3_API_HEADERS = {
   "Accept": "application/json, text/plain, */*",
   "Referer": "https://go3.ee/",
   "Origin": "https://go3.ee",
+  // Go3 veebileht saadab igal API-päringul ka korrelatsiooni-ID;
   // API-DeviceUid lisab Grayjay autentimine (authentication.domainHeadersToFind),
   // et see vastaks selle login-sessiooni uid küpsisele.
-  "API-AppVersion": "d3dc66c"
+  "API-AppVersion": "d3dc66c",
+  "API-CorrelationId": "client-go3-" + Date.now().toString(36)
 };
 
 var GO3_LICENSE_HEADERS = {
@@ -1999,34 +2001,48 @@ source.enable = function (conf, settings, savedState) {};
 // Grayjay hoiab login'i hetkel püütud küpsiseid ja plugin'i uuesti laadimisel
 // taandub mällu salvestatud uuendused login-aegsele seisu. Go3 veebileht
 // uuendab lühiealist sessiooni PUT /api/subscribers/httpsession kaudu
-// (refresh_token küpsisest). Teeme sama: oma auth-klient (http.newClient) ja
-// httpsession PUT enne autentitud päringuid.
+// (refresh_token küpsisest); päringul on samad lang/tenant/platvorm parameetrid
+// ja API-CorrelationId päis nagu veebilehe apiAdapter-il. Teeme sama: oma
+// auth-klient (http.newClient, kui olemas) ja httpsession PUT enne autentitud
+// päringuid.
 var go3AuthClient = null;
-var go3SessionRefreshedAt = 0;
+var go3SessionRefreshAt = 0;
 var GO3_SESSION_REFRESH_MS = 10 * 60 * 1000;
+var GO3_SESSION_URL = GO3_BASE +
+  "/api/subscribers/httpsession?platform=BROWSER&lang=ET&tenant=OM_EE";
 
 function go3RefreshSession() {
-  var url = GO3_BASE + "/api/subscribers/httpsession?platform=BROWSER";
   try {
     var resp = null;
     if (go3AuthClient) {
-      resp = go3AuthClient.request("PUT", url, GO3_API_HEADERS);
+      resp = go3AuthClient.request("PUT", GO3_SESSION_URL, GO3_API_HEADERS);
     } else if (typeof http.request === "function") {
-      resp = http.request("PUT", url, GO3_API_HEADERS, true);
+      resp = http.request("PUT", GO3_SESSION_URL, GO3_API_HEADERS, true);
     } else {
       return false;
     }
-    if (resp && resp.isOk) {
-      go3SessionRefreshedAt = Date.now();
-      return true;
-    }
-    return false;
+    var ok = !!(resp && (resp.isOk || (resp.code >= 200 && resp.code < 300)));
+    if (!ok) return false;
+    var nowMs = Date.now();
+    go3SessionRefreshAt = nowMs + GO3_SESSION_REFRESH_MS;
+    try {
+      // Go3 veebileht uuendab sessiooni poole kehtivusaja peal:
+      // PUT vastus sisaldab { now, till } (ms või s).
+      var j = JSON.parse(resp.body || "null");
+      if (j && typeof j.now === "number" && typeof j.till === "number" && j.till > j.now) {
+        var n = j.now, t = j.till;
+        if (t < 1e12) { n *= 1000; t *= 1000; }
+        var half = Math.floor((t - n) / 2);
+        if (half >= 60000) go3SessionRefreshAt = nowMs + half;
+      }
+    } catch (e) {}
+    return true;
   } catch (e) { return false; }
 }
 
 function go3GetAuthClient() {
   if (go3AuthClient) {
-    if (Date.now() - go3SessionRefreshedAt > GO3_SESSION_REFRESH_MS) go3RefreshSession();
+    if (Date.now() >= go3SessionRefreshAt) go3RefreshSession();
     return go3AuthClient;
   }
   if (typeof http.newClient !== "function") return null;
