@@ -2482,9 +2482,11 @@ source.search = function (query, type, order, filters) {
   var seen = {};
   for (var i = 0; i < items.length; i++) {
     var it = items[i];
-    if (!it || !it.id || it.active === false) continue;
+    if (!it || !it.id) continue;
     var t = String(it.type || "").toUpperCase();
     if (t === "PROGRAMME") {
+      // Otsinguindeksis on eetris olnud saated active=false (arhiivikirjed),
+      // kuid järelvaatamine toimib programRecordingId + catchupTill järgi.
       if (!it.programRecordingId) continue;
       var pkey = "catchup:" + it.programRecordingId;
       if (seen[pkey]) continue;
@@ -2494,6 +2496,7 @@ source.search = function (query, type, order, filters) {
       results.push(catchupVideo);
       continue;
     }
+    if (it.active === false) continue;
     if (t !== "VOD" && t !== "EPISODE" && t !== "SERIAL" && t !== "CLIP") continue;
     if (it.payable === true) continue;
     var key = t + ":" + it.id;
